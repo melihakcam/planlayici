@@ -1,7 +1,8 @@
-import { addDays, all, batch, get, nowIso, run, ymd } from "@/lib/db";
+import { all, batch, get, nowIso, run } from "@/lib/db";
 import { deleteEvent, listEvents, syncNow } from "@/lib/events";
 import { body, json, route } from "@/lib/http";
-import { getDayState } from "@/lib/gun";
+import { dayBounds } from "@/lib/gun";
+import { listProjectStats } from "@/lib/projects";
 import { adjustEstimate } from "@/lib/engine";
 import { getInsight, visibleMultiplier } from "@/lib/insight";
 import { autoPlan, findSlipped, freeSlots } from "@/lib/scheduler";
@@ -15,8 +16,11 @@ export const maxDuration = 60;
 
 /** Sabah planı için gereken her şey: dünden kalanlar, bugünün etkinlikleri, boş zaman, öneriler. */
 export const GET = route(async (req) => {
-  const today = ymd(new Date());
-  const dayStart = new Date(`${today}T00:00:00`);
+  // Öznel gün: açık bir "güne başla" kaydı varsa onun günü (gece yarısından sonra dün olabilir), yoksa takvim günü.
+  const bounds = await dayBounds(Date.now());
+  const today = bounds.date;
+  const dayStart = new Date(bounds.startMs);
+  const dayEndMs = bounds.endMs;
 
   // ?status=1 → ana sayfa için hızlı durum: bugün plan yapıldı mı, kaçırılan blok var mı
   if (new URL(req.url).searchParams.get("status")) {
@@ -29,16 +33,18 @@ export const GET = route(async (req) => {
   }
 
   await syncNow().catch(() => {});
-  const [tasks, events, slots, suggestions, plan, settings, insight, dayState] = await Promise.all([
+  const [tasks, events, slots, suggestions, plan, settings, insight, projects] = await Promise.all([
     listTasks(),
-    listEvents(dayStart.getTime(), addDays(dayStart, 1).getTime()),
+    listEvents(dayStart.getTime(), dayEndMs),
     freeSlots(Date.now(), 1),
     suggestTasks(20),
     get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE user_id = @me AND date = ?", [today]),
     getSettings(),
     getInsight(),
-    getDayState(Date.now()),
+    listProjectStats(),
   ]);
+  const dayState = bounds.state;
+  const area = new Map(projects.map((p) => [p.id, p.area]));
   const todo = tasks.filter((t) => t.status === "todo" && !t.parent_id);
   // Dünden kalanlar: geçmişe ayrılmış ya da tarihi geçmiş ama yapılmamış işler
   const leftovers = todo.filter(
@@ -49,7 +55,7 @@ export const GET = route(async (req) => {
         (t.due && t.due < today) ||
         (t.event_end && Date.parse(t.event_end) < dayStart.getTime())),
   );
-  const adj = (t: (typeof todo)[number]) => adjustEstimate(t.duration_min, insight.multiplierFor("genel"));
+  const adj = (t: (typeof todo)[number]) => adjustEstimate(t.duration_min, insight.multiplierFor((t.project_id && area.get(t.project_id)) || "genel"));
   // Bugün zaten bloğu olan işler: kapasite hesabında çift sayılmasın diye ayrıca verilir
   const blockedToday = Object.values(
     events
@@ -85,14 +91,17 @@ export const GET = route(async (req) => {
  */
 export const POST = route(async (req) => {
   const b = await body<{ taskIds?: string[]; topIds?: string[] }>(req);
-  const today = ymd(new Date());
+  const bounds = await dayBounds(Date.now());
+  const today = bounds.date;
   const ids = [...new Set([...(b.topIds ?? []), ...(b.taskIds ?? [])])].filter((x): x is string => typeof x === "string");
   const top = new Set((b.topIds ?? []).slice(0, 3));
   // Dünden (ya da daha önceden) devreden işler erteleme sayacını bir artırır; işaret bugüne alınınca tekrar sayılmaz.
   if (ids.length) {
     await run(
-      `UPDATE tasks SET postponed = postponed + 1 WHERE id IN (${ids.map(() => "?").join(",")})
-       AND id IN (SELECT task_id FROM task_day WHERE user_id = @me AND kind = 'planned' AND date < ?)`,
+      `INSERT INTO task_user (user_id, task_id, postponed)
+       SELECT @me, t.id, 1 FROM tasks t WHERE t.id IN (${ids.map(() => "?").join(",")}) AND ${VISIBLE}
+         AND t.id IN (SELECT task_id FROM task_day WHERE user_id = @me AND kind = 'planned' AND date < ?)
+       ON CONFLICT (user_id, task_id) DO UPDATE SET postponed = task_user.postponed + 1`,
       [...ids, today],
     );
   }
@@ -122,8 +131,8 @@ export const POST = route(async (req) => {
     },
   ]);
   // Bugüne seçilen ama başka bir güne planlanmış işlerin bloklarını kaldır; bugüne yerleşecekler.
-  const dayStart = new Date(`${today}T00:00:00`).getTime();
-  const dayEnd = addDays(new Date(`${today}T00:00:00`), 1).getTime();
+  const dayStart = bounds.startMs;
+  const dayEnd = bounds.endMs;
   if (ids.length) {
     const blocks = await all<{ id: string; task_id: string; start_ms: number; chunk_min: number | null }>(
       `SELECT e.id, e.task_id, e.start_ms, t.chunk_min FROM events e JOIN tasks t ON t.id = e.task_id

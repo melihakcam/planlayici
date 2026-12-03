@@ -15,6 +15,8 @@ export type EventInput = {
   colorId?: string | null;
   reminderMin?: number | null;
   taskId?: string | null;
+  /** Planlayıcının otomatik yerleştirdiği blok (bitiş bildirimi için işaret) */
+  auto?: boolean;
   calendarId?: string | null;
   /** Yalnızca oluştururken: daily | weekly | monthly | yearly */
   repeat?: string | null;
@@ -60,16 +62,16 @@ export function getEvent(id: string) {
   return getRow(id);
 }
 
-type NewRow = Omit<EventRow, "created_at" | "updated_at" | "deleted">;
+type NewRow = Omit<EventRow, "created_at" | "updated_at" | "deleted" | "auto_plan"> & { auto_plan?: number };
 
 function insertStmt(row: NewRow): { sql: string; args: Args } {
   const ts = nowIso();
   return {
     sql: `INSERT INTO events (id, user_id, calendar_id, title, description, location, start, "end", start_ms, end_ms, all_day, color_id,
-      reminder_min, google_id, recurring_event_id, recurrence, series_id, task_id, dirty, deleted, created_at, updated_at)
+      reminder_min, google_id, recurring_event_id, recurrence, series_id, task_id, auto_plan, dirty, deleted, created_at, updated_at)
      VALUES (@id, @me, @calendar_id, @title, @description, @location, @start, @end, @start_ms, @end_ms, @all_day, @color_id,
-      @reminder_min, @google_id, @recurring_event_id, @recurrence, @series_id, @task_id, @dirty, 0, @ts, @ts)`,
-    args: { ...row, ts },
+      @reminder_min, @google_id, @recurring_event_id, @recurrence, @series_id, @task_id, @auto_plan, @dirty, 0, @ts, @ts)`,
+    args: { auto_plan: 0, ...row, ts },
   };
 }
 
@@ -157,6 +159,7 @@ export async function createEvent(input: EventInput): Promise<EventRow> {
     google_id: null,
     recurring_event_id: null,
     task_id: input.taskId ?? null,
+    auto_plan: input.auto ? 1 : 0,
     // Yerel takvim etkinlikleri hiçbir yere gönderilmeyeceği için "bekleyen" sayılmaz.
     dirty: isLocalCalendar(calendarId) ? 0 : 1,
   };

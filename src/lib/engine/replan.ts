@@ -8,6 +8,8 @@ export type ReplanProposal = {
   items: { taskId: string; title: string; from: number[]; to: { start: string; end: string }[]; unplacedMin: number }[];
   /** Takvimden kaldırılacak, yanıtlanmamış bloklar */
   drops: string[];
+  /** Yeni yerleştirilecek bloklar (onayda aynen uygulanır) */
+  creates: PlacedBlock[];
   moved: number;
 };
 
@@ -26,5 +28,7 @@ export function buildProposal(missed: MissedBlock[], placed: PlacedBlock[], unpl
       unplacedMin: unplaced.find((u) => u.taskId === taskId)?.minutesLeft ?? 0,
     };
   });
-  return { items, drops: missed.filter((m) => !m.hasOutcome).map((m) => m.eventId), moved: missed.length };
+  const wanted = new Set(ids);
+  const creates = placed.filter((p) => wanted.has(p.taskId)).map((p) => ({ taskId: p.taskId, title: p.title, start: p.start, end: p.end, part: p.part }));
+  return { items, creates, drops: missed.filter((m) => !m.hasOutcome).map((m) => m.eventId), moved: missed.length };
 }

@@ -67,3 +67,32 @@ test("adjustEstimate 5 dakikaya yuvarlar", () => {
   assert.equal(adjustEstimate(5, 0.7), 5);
   assert.equal(adjustEstimate(0, 2), 0);
 });
+
+// @ts-ignore node dosya uzantısı ister, tsc istemez
+import { measuredActual, rawRemaining } from "./calibration.ts";
+
+test("odak verisi yoksa gerçek süre 0 sayılır (kalibrasyona girmez)", () => {
+  assert.equal(measuredActual("done", 0), 0);
+  assert.equal(measuredActual("partial", 0), 0);
+  assert.equal(measuredActual("skipped", 40), 0);
+  assert.equal(measuredActual("done", 45), 45);
+  // 0 olan kayıt örnek sayılmaz
+  assert.equal(estimateMultiplier([rec("kod", 60, 0), rec("kod", 60, 0), rec("kod", 60, 0)], "kod", { now: NOW, fallback: 1 }), 1);
+});
+
+test("çarpan kendini beslemez: 1.3'ten sonra ölçülmüş 1.0 oranlar çarpanı 1.0'a indirir", () => {
+  const old = [rec("kod", 60, 78, "2026-10-01T10:00:00Z"), rec("kod", 60, 78, "2026-10-02T10:00:00Z"), rec("kod", 60, 78, "2026-10-03T10:00:00Z")];
+  assert.equal(estimateMultiplier(old, "kod", { now: NOW }), 1.3);
+  const recent = [rec("kod", 60, 60, "2026-12-01T10:00:00Z"), rec("kod", 60, 60, "2026-12-02T10:00:00Z"), rec("kod", 60, 60, "2026-12-02T11:00:00Z"), rec("kod", 60, 60, "2026-12-03T09:00:00Z")];
+  const m = estimateMultiplier([...old, ...recent], "kod", { now: NOW });
+  assert.ok(m < 1.1, `çarpan düşmedi: ${m}`);
+  assert.equal(estimateMultiplier(recent, "kod", { now: NOW }), 1);
+});
+
+test("yarım iş: kalan takvim dakikası çarpana bölünerek ham tahmine yazılır", () => {
+  assert.equal(rawRemaining(60, 1.5), 40);
+  assert.equal(rawRemaining(30, 1), 30);
+  assert.equal(rawRemaining(3, 2), 5);
+  // ham tahmin tekrar çarpılınca aynı takvim süresine döner
+  assert.equal(adjustEstimate(rawRemaining(60, 1.5), 1.5), 60);
+});

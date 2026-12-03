@@ -1,4 +1,4 @@
-import { addDays, all, get, run, ymd } from "./db";
+import { addDays, all, get, parseYmd, run, ymd } from "./db";
 import { getSettings } from "./settings";
 import type { DayState } from "./engine/window";
 
@@ -33,10 +33,32 @@ export async function getDayState(now: number): Promise<DayRow | null> {
   return null;
 }
 
+export type DayBounds = { date: string; startMs: number; endMs: number; state: DayRow | null };
+
+/**
+ * Öznel gün: hâlâ açık bir "güne başla" kaydı varsa (gece yarısından sonra uyanıkken dünün kaydı da olabilir)
+ * o kaydın günü, yoksa takvim günü. Sınırlar tarihin gece yarısından başlar; bitiş, gün penceresinin
+ * bitişidir (gece yarısını aşıyorsa ertesi güne uzanır).
+ */
+export async function dayBounds(now: number): Promise<DayBounds> {
+  const state = await getDayState(now);
+  const date = state?.date ?? ymd(new Date(now));
+  const startMs = parseYmd(date).getTime();
+  const nextMid = addDays(parseYmd(date), 1).getTime();
+  const wake = (await getSettings()).wakeHours * 3_600_000;
+  const stateEnd = state ? (state.endMs && state.endMs > state.startMs ? state.endMs : state.startMs + wake) : 0;
+  return { date, startMs, endMs: Math.max(nextMid, stateEnd), state };
+}
+
+/** Şu anki öznel günün tarihi (YYYY-MM-DD). */
+export const subjectiveDate = async (now: number) => (await dayBounds(now)).date;
+
 /** Güne başla: kaydı oluşturur ya da başlangıcı günceller. `endAt` planlanan bitiştir. */
 export async function startDay(now: number, opts: { at?: number; endAt?: number | null } = {}): Promise<DayRow> {
-  const at = opts.at && Number.isFinite(opts.at) ? opts.at : now;
   const cur = await getDayState(now);
+  // Açık bir gün varken (ör. gece 01:00'de dünün günü) yeni kayıt açılmaz, o kayıt güncellenir; başlangıç
+  // açıkça verilmedikçe gerçek başlangıç korunur (pencerenin başı şimdiye kaymaz).
+  const at = opts.at && Number.isFinite(opts.at) ? opts.at : cur ? cur.startMs : now;
   const date = cur?.date ?? ymd(new Date(at));
   const end = opts.endAt === undefined ? (cur?.endMs ?? null) : opts.endAt;
   if (end != null && end <= at) throw new Error("Bitiş saati başlangıçtan sonra olmalı");

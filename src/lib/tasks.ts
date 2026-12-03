@@ -32,13 +32,67 @@ export type TaskInput = Partial<
  * SELECT bu kullanıcının işaretlerini my_planned / my_top olarak getirir; withDays bunları planned_date / top_date'e çevirir.
  */
 export const MY_DAYS = `(SELECT d.date FROM task_day d WHERE d.task_id = t.id AND d.user_id = @me AND d.kind = 'planned') AS my_planned,
-    (SELECT d.date FROM task_day d WHERE d.task_id = t.id AND d.user_id = @me AND d.kind = 'top') AS my_top`;
+    (SELECT d.date FROM task_day d WHERE d.task_id = t.id AND d.user_id = @me AND d.kind = 'top') AS my_top,
+    (SELECT u.postponed FROM task_user u WHERE u.task_id = t.id AND u.user_id = @me) AS my_postponed,
+    (SELECT u.duration_min FROM task_user u WHERE u.task_id = t.id AND u.user_id = @me) AS my_duration`;
 
+/**
+ * Gün işaretleri, erteleme sayacı ve (ortak görevlerde) kişiye özel tahmin kullanıcının kendi verisidir:
+ * withDays bunları planned_date / top_date / postponed / duration_min alanlarına çevirir.
+ */
 export function withDays<T extends object>(rows: T[]): (T & { planned_date: string | null; top_date: string | null })[] {
   return rows.map((r) => {
-    const { my_planned, my_top, ...rest } = r as T & { my_planned?: string | null; my_top?: string | null };
-    return { ...(rest as T), planned_date: my_planned ?? null, top_date: my_top ?? null };
+    const { my_planned, my_top, my_postponed, my_duration, ...rest } = r as T & {
+      my_planned?: string | null;
+      my_top?: string | null;
+      my_postponed?: number | null;
+      my_duration?: number | null;
+    };
+    const base = rest as T & { duration_min?: number; postponed?: number };
+    return {
+      ...base,
+      duration_min: my_duration != null ? Number(my_duration) : base.duration_min,
+      postponed: Number(my_postponed ?? 0),
+      planned_date: my_planned ?? null,
+      top_date: my_top ?? null,
+    } as T & { planned_date: string | null; top_date: string | null };
   });
+}
+
+/** Kullanıcının kendi erteleme sayacını artırır (yalnızca görebildiği görevde). */
+export async function bumpPostponed(taskId: string, by = 1) {
+  await run(
+    `INSERT INTO task_user (user_id, task_id, postponed) SELECT @me, t.id, ? FROM tasks t WHERE t.id = ? AND ${VISIBLE}
+     ON CONFLICT (user_id, task_id) DO UPDATE SET postponed = task_user.postponed + excluded.postponed`,
+    [by, taskId],
+  );
+}
+
+export async function resetPostponed(taskId: string) {
+  await run("UPDATE task_user SET postponed = 0 WHERE user_id = @me AND task_id = ?", [taskId]);
+}
+
+/**
+ * Görevin kalan tahminini yazar. Yalnızca kullanıcıya ait, ortak olmayan görevde görevin kendi alanı güncellenir;
+ * ortak ya da başkasına/ikimize atanmış görevde herkesin tahmini ayrı kalsın diye kişiye özel kayda yazılır.
+ */
+export async function setMyEstimate(taskId: string, minutes: number) {
+  const min = Math.max(5, Math.round(minutes));
+  const t = await get<{ user_id: string; assignee: string | null; shared: number | null }>(
+    `SELECT t.user_id, t.assignee, p.shared FROM tasks t LEFT JOIN projects p ON p.id = t.project_id WHERE t.id = ? AND ${VISIBLE}`,
+    [taskId],
+  );
+  if (!t) return;
+  const personal = t.user_id === me() && (!t.assignee || t.assignee === t.user_id) && Number(t.shared ?? 0) !== 1;
+  if (personal) {
+    await run("UPDATE tasks SET duration_min = ? WHERE id = ?", [min, taskId]);
+    return;
+  }
+  await run(
+    `INSERT INTO task_user (user_id, task_id, duration_min) VALUES (@me, ?, ?)
+     ON CONFLICT (user_id, task_id) DO UPDATE SET duration_min = excluded.duration_min`,
+    [taskId, min],
+  );
 }
 
 /** Kullanıcının bir göreve koyduğu gün işaretini ayarlar; date boşsa kaldırır. */
@@ -189,12 +243,13 @@ export async function updateTask(id: string, patch: TaskInput): Promise<Task> {
   if ((patch.project_id !== undefined && (patch.project_id || null) !== cur.project_id) || assignee !== cur.assignee) {
     await assertProjectVisibleToAll(next.project_id || null, cur.user_id, assignee);
   }
+  const durChanged = patch.duration_min !== undefined && Math.max(5, Number(patch.duration_min) || 30) !== cur.duration_min;
   let completedAt = cur.completed_at;
   if (patch.status && patch.status !== cur.status) {
     completedAt = patch.status === "done" ? nowIso() : null;
   }
   await run(
-    `UPDATE tasks SET title=@title, notes=@notes, priority=@priority, due=@due, duration_min=@duration_min,
+    `UPDATE tasks SET title=@title, notes=@notes, priority=@priority, due=@due, duration_min=COALESCE(@duration_min, duration_min),
       status=@status, repeat=@repeat, project_id=@project_id,
       chunk_min=@chunk_min, time_pref=@time_pref, assignee=@assignee, completed_at=@completed_at WHERE id=@id`,
     {
@@ -204,7 +259,7 @@ export async function updateTask(id: string, patch: TaskInput): Promise<Task> {
       notes: next.notes ?? "",
       priority: clampPriority(next.priority),
       due: next.due || null,
-      duration_min: Math.max(5, Number(next.duration_min) || 30),
+      duration_min: durChanged ? Math.max(5, Number(patch.duration_min) || 30) : null,
       status: next.status === "done" ? "done" : "todo",
       repeat: next.repeat || null,
       project_id: next.project_id || null,
@@ -213,6 +268,8 @@ export async function updateTask(id: string, patch: TaskInput): Promise<Task> {
       completed_at: completedAt,
     },
   );
+  // Tahmin açıkça değiştirildiyse kişiye özel kalan tahminler geçersizdir.
+  if (durChanged) await run("UPDATE task_user SET duration_min = NULL WHERE task_id = ?", [id]);
   if (patch.planned_date !== undefined) await setDay(id, "planned", patch.planned_date);
   if (patch.top_date !== undefined) await setDay(id, "top", patch.top_date);
   if (patch.status === "done" && cur.status !== "done") {

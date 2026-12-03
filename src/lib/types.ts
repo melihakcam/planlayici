@@ -18,6 +18,7 @@ export type EventRow = {
   recurrence: string | null;
   series_id: string | null;
   task_id: string | null;
+  auto_plan?: number;
   dirty: number;
   deleted: number;
   created_at: string;

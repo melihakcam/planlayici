@@ -21,3 +21,13 @@ test("öneri: kayan bloklar görev bazında toplanır, yalnızca yanıtsızlar s
   assert.deepEqual(p.drops, ["e1", "e2"]);
   assert.equal(p.moved, 3);
 });
+
+test("öneri: onayda aynen uygulanacak bloklar (creates) döner", () => {
+  const missed = [{ eventId: "e1", taskId: "a", title: "Rapor", startMs: 2000, endMs: 3000, hasOutcome: false }];
+  const placed = [
+    { taskId: "a", title: "Rapor", start: "2026-03-05T10:00:00.000Z", end: "2026-03-05T11:00:00.000Z", part: "1/2" },
+    { taskId: "x", title: "Başka", start: "2026-03-05T12:00:00.000Z", end: "2026-03-05T13:00:00.000Z" },
+  ];
+  const p = buildProposal(missed, placed, []);
+  assert.deepEqual(p.creates, [{ taskId: "a", title: "Rapor", start: "2026-03-05T10:00:00.000Z", end: "2026-03-05T11:00:00.000Z", part: "1/2" }]);
+});

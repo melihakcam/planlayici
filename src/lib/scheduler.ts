@@ -4,10 +4,10 @@ import { adjustEstimate } from "./engine/calibration";
 import { buildProposal, type MissedBlock, type ReplanProposal } from "./engine/replan";
 import { ceilStep, clipToHourWindows, inHourWindows, MIN, planningWindows, skeletonBusy, STEP, subtractBusy, type Slot } from "./engine/window";
 import { listCourses } from "./courses";
-import { dayStatesBetween } from "./gun";
+import { dayStatesBetween, subjectiveDate } from "./gun";
 import { getInsight } from "./insight";
 import { dayWindow, getSettings } from "./settings";
-import { MY_DAYS, withDays } from "./tasks";
+import { bumpPostponed, MY_DAYS, withDays } from "./tasks";
 import { ASSIGNED_TO_ME, VISIBLE } from "./visibility";
 import { PRIORITY_GOOGLE_COLOR, TIME_PREFS, type Task } from "./types";
 
@@ -86,7 +86,28 @@ export type PlanOptions = {
   fromMs?: number;
   /** Takvime yazmadan yalnızca nereye yerleşeceğini hesapla (öneri için) */
   dryRun?: boolean;
+  /**
+   * Bitiş saati geçmiş ama yanıtlanmamış (yapılmış olabilecek) blokları işin karşılığı say. Varsayılan: evet.
+   * Yeniden plan önerisi bu blokları zaten kayan iş olarak ele aldığından kapatır.
+   */
+  countUnansweredPast?: boolean;
 };
+
+/** Planlayıcının yerleştirdiği görev bloğunu takvime yazar. */
+async function createPlannedBlock(t: { id: string; title: string; notes: string; priority: number }, startMs: number, endMs: number, partLabel: string | undefined, reminderMin: number) {
+  return createEvent({
+    title: partLabel ? `${t.title} (${partLabel})` : t.title,
+    description: `${t.notes ? `${t.notes}
+
+` : ""}${AUTO_NOTE}`,
+    start: new Date(startMs).toISOString(),
+    end: new Date(endMs).toISOString(),
+    colorId: PRIORITY_GOOGLE_COLOR[t.priority] ?? null,
+    taskId: t.id,
+    reminderMin,
+    auto: true,
+  });
+}
 
 /**
  * Akıllı planlama v2 (Motion / Sunsama esinli):
@@ -100,7 +121,7 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
   const s = await getSettings();
   const now = Date.now();
   const from = Math.max(now, opts.fromMs ?? 0);
-  const today = ymd(new Date());
+  const today = await subjectiveDate(now);
   const horizon = opts.days ?? s.planDays;
   const dry = Boolean(opts.dryRun);
   const insight = await getInsight();
@@ -117,14 +138,16 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
   }
 
   let tasks = withDays(
-    // scheduled: yalnızca bitmemiş bloklar; geçmişte kalan bloklar işin karşılığı sayılmaz (kayan iş yeniden planlanır).
+    // scheduled: bitmemiş bloklar + (açıksa) son 7 günde bitmiş ama yanıtlanmamış bloklar. Yanıtlanmamış geçmiş blok
+    // yapılmış olabilir; sıradan "Planla" onu tekrar yerleştirmez (kayan iş yeniden plan önerisinden geçer).
     await all<Task & { scheduled: number; cat_area: string | null }>(
       `SELECT t.*, p.area AS cat_area,
-         (SELECT (COALESCE(SUM(e.end_ms - e.start_ms), 0) / 60000)::int FROM events e WHERE e.task_id = t.id AND e.deleted = 0 AND e.user_id = @me AND e.end_ms > ?) AS scheduled,
+         (SELECT (COALESCE(SUM(e.end_ms - e.start_ms), 0) / 60000)::int FROM events e WHERE e.task_id = t.id AND e.deleted = 0 AND e.user_id = @me
+           AND (e.end_ms > ? OR (? = 1 AND e.end_ms > ? AND NOT EXISTS (SELECT 1 FROM block_outcomes o WHERE o.event_id = e.id AND o.user_id = @me)))) AS scheduled,
          ${MY_DAYS}
        FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
        WHERE t.status = 'todo' AND ${VISIBLE} AND ${ASSIGNED_TO_ME}`,
-      [now],
+      [now, opts.countUnansweredPast === false ? 0 : 1, now - 7 * 864e5],
     ),
   );
   if (opts.taskIds?.length) tasks = tasks.filter((t) => opts.taskIds!.includes(t.id));
@@ -216,17 +239,7 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
       const end = start + len;
       part++;
       const partLabel = totalParts > 1 ? `${part}/${totalParts}` : undefined;
-      const ev = dry
-        ? { id: "" }
-        : await createEvent({
-            title: partLabel ? `${t.title} (${partLabel})` : t.title,
-            description: `${t.notes ? `${t.notes}\n\n` : ""}${AUTO_NOTE}`,
-            start: new Date(start).toISOString(),
-            end: new Date(end).toISOString(),
-            colorId: PRIORITY_GOOGLE_COLOR[t.priority] ?? null,
-            taskId: t.id,
-            reminderMin: s.reminderMin,
-          });
+      const ev = dry ? { id: "" } : await createPlannedBlock(t, start, end, partLabel, s.reminderMin);
       firstEventId ??= ev.id || null;
 
       // Kullanılan kısmı boşluktan çıkar (pencere yüzünden ortadan kesildiyse iki parçaya böl)
@@ -274,12 +287,13 @@ export async function findSlipped(): Promise<{ missed: MissedBlock[]; taskIds: s
     cat: string;
     future: number;
   }>(
-    `SELECT e.id AS event_id, t.id AS task_id, t.title, e.start_ms, e.end_ms, o.outcome, t.duration_min, COALESCE(p.area, 'genel') AS cat,
+    `SELECT e.id AS event_id, t.id AS task_id, t.title, e.start_ms, e.end_ms, o.outcome,
+       COALESCE((SELECT u.duration_min FROM task_user u WHERE u.task_id = t.id AND u.user_id = @me), t.duration_min) AS duration_min, COALESCE(p.area, 'genel') AS cat,
        (SELECT (COALESCE(SUM(f.end_ms - f.start_ms), 0) / 60000)::int FROM events f
          WHERE f.task_id = t.id AND f.user_id = @me AND f.deleted = 0 AND f.end_ms > ?) AS future
      FROM events e JOIN tasks t ON t.id = e.task_id LEFT JOIN projects p ON p.id = t.project_id
        LEFT JOIN block_outcomes o ON o.event_id = e.id AND o.user_id = @me
-     WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND e.end_ms < ? AND e.end_ms > ?
+     WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND ${VISIBLE} AND e.end_ms < ? AND e.end_ms > ?
        AND (o.outcome IS NULL OR o.outcome IN ('skipped', 'partial'))
      ORDER BY e.start_ms`,
     [now, now, now - 7 * 864e5],
@@ -304,23 +318,54 @@ export type CatchUpProposal = ReplanProposal & { unplanned: PlanResult["unplanne
 
 /**
  * Gün kaydığında yeniden plan ÖNERİSİ: hiçbir şeyi değiştirmez; hangi işin nereye taşınacağını hesaplar.
- * Kullanıcı onaylarsa applyCatchUp çalışır.
+ * Dönen `drops` ve `creates` listeleri, kullanıcı onaylarsa applyCatchUp'a aynen geri verilir.
  */
 export async function catchUpProposal(): Promise<CatchUpProposal> {
   const { missed, taskIds } = await findSlipped();
-  if (!missed.length) return { items: [], drops: [], moved: 0, unplanned: [] };
-  const r = await autoPlan({ taskIds, dryRun: true });
+  if (!missed.length) return { items: [], drops: [], creates: [], moved: 0, unplanned: [] };
+  const r = await autoPlan({ taskIds, dryRun: true, countUnansweredPast: false });
   return { ...buildProposal(missed, r.planned, r.unplanned), unplanned: r.unplanned };
 }
 
+export type CatchUpPayload = { drops: string[]; creates: { taskId: string; start: string; end: string; part?: string }[] };
+
+/** Onaylanan öneri artık geçerli değil (arada plan, takvim ya da zaman değişti). */
+export class ProposalChanged extends Error {
+  constructor() {
+    super("Plan sen bakarken değişti; öneri güncellendi. Yeni öneriye bir daha bak ve onayla.");
+  }
+}
+
+const GRACE_MS = 10 * MIN;
+
 /**
- * Onaylanan öneriyi uygular: yanıtsız kalan bloklar "yapılmadı" olarak kaydedilir (erteleme sayacı artar),
- * takvimden kaldırılır ve işler boş saatlere yeniden yerleşir.
+ * Onaylanan öneriyi, gösterilenle aynı biçimde uygular: yanıtsız kalan bloklar "yapılmadı" olarak kaydedilir
+ * (erteleme sayacı artar), takvimden kaldırılır ve önerideki bloklar oluşturulur. Öneri hâlâ geçerli değilse
+ * (kayan iş listesi değişmiş, blok geçmişte kalmış ya da boşlukta yer kalmamış) ProposalChanged fırlatılır;
+ * hiçbir şey yazılmaz.
  */
-export async function applyCatchUp(): Promise<PlanResult & { moved: number }> {
+export async function applyCatchUp(input: CatchUpPayload): Promise<{ planned: PlannedBlock[]; moved: number }> {
+  const now = Date.now();
   const { missed, taskIds } = await findSlipped();
-  if (!missed.length) return { planned: [], unplanned: [], moved: 0 };
+  const drops = [...new Set(input.drops ?? [])].sort();
   const open = missed.filter((m) => !m.hasOutcome);
+  const freshDrops = open.map((m) => m.eventId).sort();
+  if (!missed.length || drops.length !== freshDrops.length || drops.some((d, i) => d !== freshDrops[i])) throw new ProposalChanged();
+
+  const creates = (input.creates ?? []).map((c) => ({ ...c, s: Date.parse(c.start), e: Date.parse(c.end) })).sort((a, b) => a.s - b.s);
+  const known = new Set(taskIds);
+  for (let i = 0; i < creates.length; i++) {
+    const c = creates[i];
+    if (!known.has(c.taskId) || !Number.isFinite(c.s) || !Number.isFinite(c.e) || c.e - c.s < 5 * MIN) throw new ProposalChanged();
+    if (c.s < now - GRACE_MS) throw new ProposalChanged();
+    if (i > 0 && c.s < creates[i - 1].e) throw new ProposalChanged();
+  }
+  const s = await getSettings();
+  if (creates.length) {
+    const slots = await freeSlots(now - GRACE_MS, s.planDays);
+    for (const c of creates) if (!slots.some((x) => x.start <= c.s && c.e <= x.end)) throw new ProposalChanged();
+  }
+
   const bumped = new Set<string>();
   for (const m of open) {
     const t = await get<{ energy: string | null }>("SELECT energy FROM tasks t WHERE t.id = ? AND " + VISIBLE, [m.taskId]);
@@ -331,7 +376,7 @@ export async function applyCatchUp(): Promise<PlanResult & { moved: number }> {
     );
     if (!bumped.has(m.taskId)) {
       bumped.add(m.taskId);
-      await run("UPDATE tasks SET postponed = postponed + 1 WHERE id = ?", [m.taskId]);
+      await bumpPostponed(m.taskId);
     }
     try {
       await deleteEvent(m.eventId);
@@ -340,6 +385,21 @@ export async function applyCatchUp(): Promise<PlanResult & { moved: number }> {
       await run("UPDATE events SET task_id = NULL WHERE id = ?", [m.eventId]);
     }
   }
-  const r = await autoPlan({ taskIds });
-  return { ...r, moved: missed.length };
+
+  const planned: PlannedBlock[] = [];
+  const first = new Map<string, string>();
+  for (const c of creates) {
+    const t = await get<{ id: string; title: string; notes: string; priority: number }>(
+      "SELECT t.id, t.title, t.notes, t.priority FROM tasks t WHERE t.id = ? AND " + VISIBLE,
+      [c.taskId],
+    );
+    if (!t) continue;
+    const ev = await createPlannedBlock(t, c.s, c.e, c.part, s.reminderMin);
+    if (!first.has(t.id)) first.set(t.id, ev.id);
+    planned.push({ taskId: t.id, title: t.title, start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), late: false, part: c.part });
+  }
+  for (const [taskId, eventId] of first) {
+    await run("UPDATE tasks SET event_id = ? WHERE id = ? AND (user_id = @me OR project_id IN (SELECT id FROM projects WHERE shared = 1))", [eventId, taskId]);
+  }
+  return { planned, moved: missed.length };
 }

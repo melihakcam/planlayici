@@ -6,6 +6,8 @@ import { api, fmtMinutes, fmtTime, relDay, useApi, ymd } from "@/lib/client";
 import { emitChanged, onChanged, toast } from "./toast";
 
 type Proposal = {
+  drops: string[];
+  creates: { taskId: string; title: string; start: string; end: string; part?: string }[];
   items: { taskId: string; title: string; from: number[]; to: { start: string; end: string }[]; unplacedMin: number }[];
   moved: number;
 };
@@ -30,11 +32,14 @@ export default function ReplanCard({ missed }: { missed: number }) {
   const apply = async () => {
     setBusy(true);
     try {
-      const r = await api<{ moved: number; planned: unknown[]; unplanned: unknown[] }>("/api/yeniplan", { body: { onayla: true } });
-      toast(`${r.planned.length} blok yeni yerine konuldu${r.unplanned.length ? `, ${r.unplanned.length} iş sığmadı` : ""}`, "success");
+      const r = await api<{ moved: number; planned: unknown[] }>("/api/yeniplan", { body: { onayla: true, drops: p.drops, creates: p.creates } });
+      const left = p.items.filter((i) => i.unplacedMin > 0).length;
+      toast(`${r.planned.length} blok yeni yerine konuldu${left ? `, ${left} iş sığmadı` : ""}`, "success");
       emitChanged();
     } catch (e) {
+      // Öneri arada geçersiz olduysa (409) güncel öneri gösterilir; kullanıcı yeniden onaylar.
       toast((e as Error).message, "error");
+      prop.reload();
     } finally {
       setBusy(false);
     }

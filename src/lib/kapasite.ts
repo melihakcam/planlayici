@@ -1,7 +1,7 @@
-import { addDays, ymd } from "./db";
+import { addDays, parseYmd, ymd } from "./db";
 import { adjustEstimate, dayCapacity, scoreTask, type CapacityResult } from "./engine";
 import { listEvents } from "./events";
-import { dayStatesBetween } from "./gun";
+import { dayBounds, dayStatesBetween } from "./gun";
 import { getInsight, visibleMultiplier } from "./insight";
 import { listProjectStats } from "./projects";
 import { freeSlots } from "./scheduler";
@@ -30,16 +30,15 @@ export type DayCapacity = {
 export async function dayCapacityFor(offset: number): Promise<DayCapacity> {
   const now = Date.now();
   const s = await getSettings();
-  const mid = (n: number) => {
-    const d = addDays(new Date(now), n);
-    d.setHours(0, 0, 0, 0);
-    return d.getTime();
-  };
-  const date = ymd(addDays(new Date(now), offset));
+  // Öznel gün: açık bir "güne başla" kaydı varsa (gece yarısından sonra dünün kaydı da olabilir) o günün tarihi.
+  const base = await dayBounds(now);
+  const baseMid = parseYmd(base.date);
+  const mid = (n: number) => addDays(baseMid, n).getTime();
+  const date = ymd(addDays(baseMid, offset));
   const states = await dayStatesBetween(mid(0), mid(offset + 2));
   const endOf = (n: number) => {
-    const st = states.get(ymd(addDays(new Date(now), n)));
-    return st ? (st.endMs && st.endMs > st.startMs ? st.endMs : st.startMs + s.wakeHours * H) : mid(n + 1);
+    const st = n === 0 ? base.state : states.get(ymd(addDays(baseMid, n)));
+    return st ? Math.max(mid(n + 1), st.endMs && st.endMs > st.startMs ? st.endMs : st.startMs + s.wakeHours * H) : mid(n + 1);
   };
   // Gün sınırları: gece yarısını aşan uyanıklık penceresi, başladığı günün sayılır.
   const lo = offset === 0 ? mid(0) : Math.max(mid(offset), endOf(offset - 1));
@@ -47,7 +46,7 @@ export async function dayCapacityFor(offset: number): Promise<DayCapacity> {
   const from = offset === 0 ? now : lo;
 
   const [slots, events, tasks, projects, insight] = await Promise.all([
-    freeSlots(from, offset + 1),
+    freeSlots(from, offset + 2),
     listEvents(lo, hi),
     listTasks(),
     listProjectStats(),

@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 12;
+const SCHEMA_VERSION = 13;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -200,6 +200,22 @@ const MIGRATIONS: Record<number, string> = {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_block_outcomes_event ON block_outcomes(user_id, event_id);
     CREATE INDEX IF NOT EXISTS idx_block_outcomes_task ON block_outcomes(user_id, task_id);
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS postponed INTEGER NOT NULL DEFAULT 0;
+  `,
+  // Kişiye özel erteleme sayacı ve tahmin (ortak görevlerde herkesin kendi verisi) + otomatik blok işareti
+  13: `
+    CREATE TABLE IF NOT EXISTS task_user (
+      user_id TEXT NOT NULL,
+      task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      postponed INTEGER NOT NULL DEFAULT 0,
+      duration_min INTEGER,
+      PRIMARY KEY (user_id, task_id)
+    );
+    INSERT INTO task_user (user_id, task_id, postponed)
+      SELECT user_id, id, postponed FROM tasks WHERE postponed > 0
+      ON CONFLICT DO NOTHING;
+    ALTER TABLE events ADD COLUMN IF NOT EXISTS auto_plan INTEGER NOT NULL DEFAULT 0;
+    UPDATE events SET auto_plan = 1 WHERE auto_plan = 0 AND task_id IS NOT NULL AND description LIKE '%Planlayıcı tarafından otomatik planlandı.%';
+    CREATE INDEX IF NOT EXISTS idx_events_auto_plan ON events(user_id, end_ms) WHERE auto_plan = 1 AND deleted = 0;
   `,
   // Gelen kutusu: yakalanan her şey önce buraya düşer; görevde enerji etiketi
   11: `

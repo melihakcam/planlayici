@@ -46,15 +46,18 @@ export type WindowInput = {
  * Her gün için planlama penceresi. "Güne başla" basılmış günün penceresi o andan başlar
  * (bitiş: planlanan bitiş ya da başlangıç + uyanıklık süresi); basılmamış gün ayarlardaki
  * saatlere düşer. Pencereler sıralı ve çakışmasızdır (gece yarısını aşabilir).
+ * Dünün hâlâ açık günü (ör. 13:00'te başlayıp 03:00'te biten, şimdi 01:00) de hesaba katılır: dünün kaydı
+ * varsa penceresi şu ana kırpılarak eklenir; dün için ayardaki saatlere düşülmez.
  */
 export function planningWindows(inp: WindowInput): Slot[] {
   const wakeMs = (inp.wakeHours ?? 16) * 60 * MIN;
   const first = midnight(new Date(inp.fromMs));
   const out: Slot[] = [];
   let prevEnd = -Infinity;
-  for (let i = 0; i < Math.max(1, inp.days); i++) {
+  for (let i = -1; i < Math.max(1, inp.days); i++) {
     const day = plusDays(first, i);
     const st = inp.dayStates?.get(dateKey(day));
+    if (i < 0 && !st) continue;
     let start: number;
     let end: number;
     if (st) {

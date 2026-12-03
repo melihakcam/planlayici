@@ -75,3 +75,19 @@ export function adjustEstimate(min: number, multiplier: number): number {
   if (!(min > 0)) return 0;
   return Math.max(5, Math.round((min * multiplier) / 5) * 5);
 }
+
+/**
+ * Blok sonucundan kalibrasyona girecek gerçek süre. Yalnızca ölçülmüş süre (odak sayacı) sayılır:
+ * ölçüm yoksa 0 döner ve kayıt kalibrasyona alınmaz. Blok süresi tahmin x çarpan olduğundan onu
+ * "gerçek süre" yazmak çarpanı kendi kendine besler.
+ */
+export function measuredActual(outcome: "done" | "partial" | "skipped", focusMin: number): number {
+  if (outcome === "skipped") return 0;
+  return focusMin > 0 ? Math.round(focusMin) : 0;
+}
+
+/** Takvim dakikası (tahmin x çarpan) cinsinden kalan süreyi ham tahmin birimine çevirir (en az 5). */
+export function rawRemaining(calendarMin: number, multiplier: number): number {
+  const m = multiplier > 0 ? multiplier : 1;
+  return Math.max(5, Math.round(calendarMin / m));
+}

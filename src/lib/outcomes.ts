@@ -1,5 +1,7 @@
 import { all, get, nowIso, run, uid } from "./db";
-import { getTask, updateTask } from "./tasks";
+import { measuredActual, rawRemaining } from "./engine/calibration";
+import { getInsight } from "./insight";
+import { bumpPostponed, getTask, setMyEstimate, updateTask } from "./tasks";
 
 export type Outcome = "done" | "partial" | "skipped";
 export const OUTCOMES: Outcome[] = ["done", "partial", "skipped"];
@@ -18,10 +20,13 @@ export function listOutcomes(fromMs: number, toMs: number) {
 
 /**
  * Bir görev bloğunun sonucunu kaydeder.
- *  - Bitti: gerçek süre = bloğa denk gelen odak oturumları (varsa), yoksa blok süresi. Görevin kalan tahmini
- *    bu bloğun payı kadar düşer; kalmadıysa görev tamamlanır.
- *  - Yarım: kalan dakika (varsayılan bloğun yarısı) göreve geri eklenir.
- *  - Yapmadım: görev ertelenmiş sayılır (postponed + 1).
+ *  - Bitti: gerçek süre = bloğa denk gelen odak oturumları; odak verisi yoksa 0 yazılır ve kayıt kalibrasyona
+ *    girmez (blok süresi zaten tahmin x çarpandır, onu gerçek süre saymak çarpanı kendine bağlar). Görevin
+ *    kalan tahmini bu bloğun payı kadar düşer; kalmadıysa görev tamamlanır.
+ *  - Yarım: kalan dakika (varsayılan bloğun yarısı) takvim dakikasıdır; ham tahmin birimine (çarpana bölünerek)
+ *    çevrilip göreve geri eklenir.
+ *  - Yapmadım: görev ertelenmiş sayılır (kullanıcının kendi sayacı + 1).
+ * Tahmin ve erteleme sayacı ortak görevlerde kişiye özeldir.
  * Aynı blok için ikinci yanıt yok sayılır (sonuçlar iki kez uygulanmasın).
  */
 export async function recordOutcome(eventId: string, outcome: Outcome, remainingMin?: number) {
@@ -60,7 +65,7 @@ export async function recordOutcome(eventId: string, outcome: Outcome, remaining
   );
 
   const rest = Math.min(blockMin, Math.max(5, Math.round(Number(remainingMin) || blockMin / 2)));
-  const actual = outcome === "skipped" ? 0 : focusMin > 0 ? focusMin : outcome === "done" ? blockMin : Math.max(0, blockMin - rest);
+  const actual = measuredActual(outcome, focusMin);
 
   await run(
     `INSERT INTO block_outcomes (id, user_id, event_id, task_id, planned_min, actual_min, estimate_min, outcome, energy, start_ms, created_at)
@@ -70,11 +75,13 @@ export async function recordOutcome(eventId: string, outcome: Outcome, remaining
 
   if (outcome === "done") {
     if (task.duration_min - estimateShare < 5) await updateTask(task.id, { status: "done" });
-    else await run("UPDATE tasks SET duration_min = ? WHERE id = ?", [task.duration_min - estimateShare, task.id]);
+    else await setMyEstimate(task.id, task.duration_min - estimateShare);
   } else if (outcome === "partial") {
-    await run("UPDATE tasks SET duration_min = ? WHERE id = ?", [Math.max(5, rest + futureEstimate), task.id]);
+    const area = (await get<{ area: string | null }>("SELECT p.area FROM projects p WHERE p.id = ?", [task.project_id ?? ""]))?.area;
+    const mult = (await getInsight()).multiplierFor(area ?? "genel");
+    await setMyEstimate(task.id, rawRemaining(rest, mult) + futureEstimate);
   } else {
-    await run("UPDATE tasks SET postponed = postponed + 1 WHERE id = ?", [task.id]);
+    await bumpPostponed(task.id);
   }
   return { already: false as const, outcome, actual, taskDone: outcome === "done" && task.duration_min - estimateShare < 5 };
 }

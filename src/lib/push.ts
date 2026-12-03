@@ -1,6 +1,5 @@
 import webpush from "web-push";
 import { addDays, all, FIRST_USER_ID, get, me, nowIso, parseYmd, run, runAs, ymd } from "./db";
-import { AUTO_NOTE } from "./scheduler";
 import { getSettings } from "./settings";
 import { ASSIGNED_TO_ME, VISIBLE } from "./visibility";
 import { listUsers } from "./users";
@@ -141,10 +140,10 @@ async function tickUser(now: number) {
   // 1b) Otomatik planlanan görev bloğu bitti ve henüz yanıtlanmadı: tek dokunuşla Bitti / Yarım / Yapmadım
   const ended = await all<{ id: string; title: string; end_ms: number }>(
     `SELECT e.id, e.title, e.end_ms FROM events e JOIN tasks t ON t.id = e.task_id
-     WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND e.description LIKE ?
+     WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND e.auto_plan = 1
        AND e.end_ms <= ? AND e.end_ms > ?
        AND NOT EXISTS (SELECT 1 FROM block_outcomes o WHERE o.event_id = e.id AND o.user_id = @me)`,
-    [`%${AUTO_NOTE}%`, now, now - LOOKBACK],
+    [now, now - LOOKBACK],
   );
   for (const e of ended) {
     out.push({
