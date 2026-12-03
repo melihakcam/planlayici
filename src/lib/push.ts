@@ -1,5 +1,6 @@
 import webpush from "web-push";
 import { addDays, all, FIRST_USER_ID, get, me, nowIso, parseYmd, run, runAs, ymd } from "./db";
+import { AUTO_NOTE } from "./scheduler";
 import { getSettings } from "./settings";
 import { ASSIGNED_TO_ME, VISIBLE } from "./visibility";
 import { listUsers } from "./users";
@@ -24,7 +25,8 @@ function configure() {
 }
 
 type Sub = { endpoint: string; p256dh: string; auth: string };
-export type PushMessage = { title: string; body: string; url?: string; tag?: string };
+/** blockEventId doluysa bildirim "Bitti / Yarım / Yapmadım" düğmeleriyle gider (service worker sonucu kaydeder). */
+export type PushMessage = { title: string; body: string; url?: string; tag?: string; blockEventId?: string };
 
 export async function subscribe(s: { endpoint: string; keys: { p256dh: string; auth: string } }) {
   await run(
@@ -134,6 +136,25 @@ async function tickUser(now: number) {
             tag: e.id,
           },
     );
+  }
+
+  // 1b) Otomatik planlanan görev bloğu bitti ve henüz yanıtlanmadı: tek dokunuşla Bitti / Yarım / Yapmadım
+  const ended = await all<{ id: string; title: string; end_ms: number }>(
+    `SELECT e.id, e.title, e.end_ms FROM events e JOIN tasks t ON t.id = e.task_id
+     WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND e.description LIKE ?
+       AND e.end_ms <= ? AND e.end_ms > ?
+       AND NOT EXISTS (SELECT 1 FROM block_outcomes o WHERE o.event_id = e.id AND o.user_id = @me)`,
+    [`%${AUTO_NOTE}%`, now, now - LOOKBACK],
+  );
+  for (const e of ended) {
+    out.push({
+      key: `blok:${e.id}`,
+      title: `Bitti mi? ${e.title}`,
+      body: `${hm(e.end_ms)}'te bitti. Tek dokunuşla işaretle: Bitti, Yarım ya da Yapmadım.`,
+      url: "/",
+      tag: `blok-${e.id}`,
+      blockEventId: e.id,
+    });
   }
 
   // 2) Son tarihler: önceki akşam 20:00 ve o gün 09:00

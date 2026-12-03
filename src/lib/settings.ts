@@ -30,6 +30,10 @@ export type Settings = {
   semesterStart: string | null;
   semesterEnd: string | null;
   examWeeks: { name: string; start: string; end: string; skipClasses: boolean }[];
+  /** Sabit iş/mesai bloğu: bu günlerde bu saatler dolu sayılır (bitiş başlangıçtan önceyse ertesi güne sarkar) */
+  jobBlock: { days: string; start: string; end: string } | null;
+  /** "Güne başla"dan sonra planlanan uyanıklık süresi (saat) */
+  wakeHours: number;
   /** Telefon bildirimleri */
   notify: {
     /** Çalışma oturumu başlarken */
@@ -66,6 +70,8 @@ export const DEFAULT_SETTINGS: Settings = {
   semesterStart: null,
   semesterEnd: null,
   examWeeks: [],
+  jobBlock: null,
+  wakeHours: 16,
   notify: { sessions: true, classesMin: 10, eventsMin: 10, deadlines: true, planTime: "22:15" },
 };
 

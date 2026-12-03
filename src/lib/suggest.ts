@@ -1,16 +1,17 @@
 import { addDays, me, ymd } from "./db";
+import { adjustEstimate, scoreTask } from "./engine";
+import { getInsight } from "./insight";
 import { listProjectStats } from "./projects";
 import { listTasks } from "./tasks";
-import { PRIORITY_LABEL, type Suggestion } from "./types";
-
-const PRIORITY_SCORE: Record<number, number> = { 1: 40, 2: 25, 3: 12, 4: 4 };
+import type { Suggestion } from "./types";
 
 /**
- * Bugün için iş önerileri. Puan; öncelik, son tarihe yakınlık, projenin haftalık hedefin
- * gerisinde kalması ve proje teslim tarihine göre hesaplanır. Nedenler kullanıcıya gösterilir.
+ * Bugün için iş önerileri. Sıralama engine/rank.ts ile yapılır (öncelik, son tarih, enerji uyumu, erteleme,
+ * proje hedef açığı); bugüne ayrılma ve proje teslimi ek puan verir. Nedenler kullanıcıya gösterilir.
+ * 3 ve üzeri ertelenen işlerde suggestShrink açılır: küçültme / bırakma / yeniden planlama önerilir.
  */
 export async function suggestTasks(limit = 15): Promise<Suggestion[]> {
-  const [tasks, projects] = await Promise.all([listTasks(), listProjectStats()]);
+  const [tasks, projects, insight] = await Promise.all([listTasks(), listProjectStats(), getInsight()]);
   const today = ymd(new Date());
   const day = (n: number) => ymd(addDays(new Date(), n));
   const byId = new Map(projects.map((p) => [p.id, p]));
@@ -30,33 +31,21 @@ export async function suggestTasks(limit = 15): Promise<Suggestion[]> {
 
   return candidates
     .map((task) => {
-      const reasons: string[] = [];
-      let score = PRIORITY_SCORE[task.priority] ?? 4;
-      if (task.priority <= 2) reasons.push(PRIORITY_LABEL[task.priority]);
-
-      if (task.due) {
-        if (task.due < today) (score += 50), reasons.push("Gecikmiş");
-        else if (task.due === today) (score += 40), reasons.push("Bugün teslim");
-        else if (task.due === day(1)) (score += 25), reasons.push("Yarın teslim");
-        else if (task.due <= day(3)) (score += 15), reasons.push("3 gün içinde teslim");
-        else if (task.due <= day(7)) score += 7;
-      }
-      if (task.planned_date && task.planned_date <= today) (score += 20), reasons.push("Bugüne ayrılmış");
-
       const p = task.project_id ? byId.get(task.project_id) : undefined;
-      if (p) {
-        if (p.weekly_hours > 0) {
-          const gap = Math.max(0, p.weekly_hours - p.week_done_h - p.week_planned_h);
-          if (gap > 0) {
-            score += Math.min(20, (gap / p.weekly_hours) * 20);
-            reasons.push(`${p.name}: haftalık hedefin ${gap.toFixed(1)} sa gerisinde`);
-          }
-        }
-        if (p.deadline && p.deadline <= day(7)) (score += 10), reasons.push(`${p.name} teslimi yakın`);
-      }
+      const gap = p && p.weekly_hours > 0 ? Math.max(0, p.weekly_hours - p.week_done_h - p.week_planned_h) / p.weekly_hours : 0;
+      const r = scoreTask(
+        { id: task.id, priority: task.priority, due: task.due, energy: task.energy, postponed: task.postponed, projectGap: gap },
+        { tzOffsetMin: insight.tzOffsetMin, profile: insight.profile },
+      );
+      let score = r.score;
+      const reasons = [...r.reasons];
+      if (task.planned_date && task.planned_date <= today) (score += 20), reasons.push("Bugüne ayrılmış");
+      if (p?.deadline && p.deadline <= day(7)) (score += 10), reasons.push(`${p.name} teslimi yakın`);
+      if (p && gap > 0 && gap < 0.3) reasons.push(`${p.name}: haftalık hedefin ${(gap * p.weekly_hours).toFixed(1)} sa gerisinde`);
       // Bekleyen işler zamanla öne çıksın
       score += Math.min(8, (Date.now() - Date.parse(task.created_at)) / 864e5);
-      return { task, score: Math.round(score), reasons };
+      const adjMin = adjustEstimate(task.duration_min, insight.multiplierFor(p?.area ?? "genel"));
+      return { task, score: Math.round(score), reasons, suggestShrink: r.suggestShrink, adjMin };
     })
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);

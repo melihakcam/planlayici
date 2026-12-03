@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -174,6 +174,32 @@ const MIGRATIONS: Record<number, string> = {
     INSERT INTO task_day (user_id, task_id, date, kind)
       SELECT user_id, id, top_date, 'top' FROM tasks WHERE top_date IS NOT NULL
       ON CONFLICT DO NOTHING;
+  `,
+  // Gerçekçi planlama: güne başla kaydı, blok sonuçları (bitti/yarım/yapmadım), erteleme sayacı
+  12: `
+    CREATE TABLE IF NOT EXISTS day_state (
+      user_id TEXT NOT NULL,
+      date TEXT NOT NULL,
+      day_start_ms BIGINT NOT NULL,
+      day_end_ms BIGINT,
+      PRIMARY KEY (user_id, date)
+    );
+    CREATE TABLE IF NOT EXISTS block_outcomes (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      task_id TEXT,
+      planned_min INTEGER NOT NULL,
+      actual_min INTEGER NOT NULL DEFAULT 0,
+      estimate_min INTEGER NOT NULL DEFAULT 0,
+      outcome TEXT NOT NULL,
+      energy TEXT,
+      start_ms BIGINT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_block_outcomes_event ON block_outcomes(user_id, event_id);
+    CREATE INDEX IF NOT EXISTS idx_block_outcomes_task ON block_outcomes(user_id, task_id);
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS postponed INTEGER NOT NULL DEFAULT 0;
   `,
   // Gelen kutusu: yakalanan her şey önce buraya düşer; görevde enerji etiketi
   11: `

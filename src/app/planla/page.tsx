@@ -2,6 +2,8 @@
 
 import { CalendarCheck, Coffee, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import CapacityCard from "@/components/CapacityCard";
+import MorningPlan from "@/components/MorningPlan";
 import { emitChanged, toast } from "@/components/toast";
 import { addDays, api, fmtDate, fmtTime, useApi, ymd } from "@/lib/client";
 
@@ -217,6 +219,8 @@ function DayPlanner({ date, isToday, onGoWeek }: { date: string; isToday: boolea
 
   return (
     <div className="stagger space-y-6">
+      {isToday && <MorningPlan />}
+      <CapacityCard offset={isToday ? 0 : 1} />
       <section className="card lift space-y-3">
         <h2 className="text-lg font-bold">{dayLabel} kaçtan kaça boşsun?</h2>
         {windows.map((w, i) => (

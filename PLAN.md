@@ -34,15 +34,15 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 - [x] Cihazlar arası anlık senkron (Supabase Realtime) ve çevrimdışı kuyruk
 
 ## Faz 3: Gerçekçi planlama motoru
-- [ ] **Güne başla** düğmesi: düzensiz uyku için gün, sabit mesai yerine uyanınca başlar
-- [ ] Sabit iskelet: ders programı + iş/mesai + uyku, otomatik dolu sayılır
-- [ ] Blok bitince tek dokunuşlu bildirim: **Bitti / Yarım kaldı / Yapmadım**
-- [ ] Gerçek süre kaydı (blok + odak sayacı) → kategori başına tahmin çarpanı
-- [ ] Enerji profili: hangi saatlerde iş bitiyor, verimin yüksek → zor işi oraya koy
-- [ ] Görevlerde zorluk etiketi: derin iş / hafif iş; kapasite saatle değil enerjiyle
-- [ ] Kapasite uyarısı: "Bugün en fazla ~4 sa derin iş sığar, 6 sa planladın"
-- [ ] Gün kayınca kalan işler için yeniden plan **önerisi** (onaylanınca uygulanır)
-- [ ] 2 dakikalık sabah planı: dünden kalanlar → öneriler → onayla
+- [x] **Güne başla** düğmesi: düzensiz uyku için gün, sabit mesai yerine uyanınca başlar
+- [x] Sabit iskelet: ders programı + iş/mesai + uyku, otomatik dolu sayılır
+- [x] Blok bitince tek dokunuşlu bildirim: **Bitti / Yarım kaldı / Yapmadım**
+- [x] Gerçek süre kaydı (blok + odak sayacı) → kategori başına tahmin çarpanı
+- [x] Enerji profili: hangi saatlerde iş bitiyor, verimin yüksek → zor işi oraya koy
+- [x] Görevlerde zorluk etiketi: derin iş / hafif iş; kapasite saatle değil enerjiyle
+- [x] Kapasite uyarısı: "Bugün en fazla ~4 sa derin iş sığar, 6 sa planladın"
+- [x] Gün kayınca kalan işler için yeniden plan **önerisi** (onaylanınca uygulanır)
+- [x] 2 dakikalık sabah planı: dünden kalanlar → öneriler → onayla
 
 ## Faz 4: Gün ve hafta analizi
 - [ ] Gün sonu kapanışı (2 dk): biten / devreden / bırakılan, tek satır not

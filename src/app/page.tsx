@@ -1,9 +1,14 @@
 "use client";
 
-import { AlertTriangle, CalendarClock, Check, Flame, MapPin, RefreshCw, Star } from "lucide-react";
+import { CalendarClock, Check, Flame, MapPin, Star } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import BlockOutcome, { type OutcomeKey } from "@/components/BlockOutcome";
+import CapacityCard from "@/components/CapacityCard";
 import EventModal, { type EventDraft } from "@/components/EventModal";
+import GuneBasla from "@/components/GuneBasla";
+import PostponedCard from "@/components/PostponedCard";
+import ReplanCard from "@/components/ReplanCard";
 import QuickAdd from "@/components/QuickAdd";
 import TaskItem from "@/components/TaskItem";
 import TodayHero from "@/components/TodayHero";
@@ -23,8 +28,8 @@ export default function TodayPage() {
   const progress = useApi<Progress>("/api/progress");
   const habits = useApi<Habit[]>("/api/habits");
   const free = useApi<{ start: number; end: number }[]>("/api/schedule");
+  const outcomes = useApi<{ event_id: string; outcome: OutcomeKey }[]>(`/api/blok?from=${dayStart.getTime() - 6 * 3_600_000}&to=${addDays(dayStart, 1).getTime() + 6 * 3_600_000}`);
   const [modal, setModal] = useState<{ event?: EventRow | null; draft?: EventDraft | null } | null>(null);
-  const [planning, setPlanning] = useState(false);
   const [now, setNow] = useState(Date.now());
 
   const reloadAll = () => {
@@ -35,6 +40,7 @@ export default function TodayPage() {
     status.reload();
     projects.reload();
     progress.reload();
+    outcomes.reload();
   };
   useEffect(() => onChanged(reloadAll));
   useEffect(() => {
@@ -59,32 +65,13 @@ export default function TodayPage() {
   const freeMin = Math.round((free.data ?? []).reduce((a, s) => a + (s.end - s.start), 0) / 60_000);
   const allDay = (events.data ?? []).filter((e) => e.all_day);
   const timed = (events.data ?? []).filter((e) => !e.all_day);
+  const outcomeOf = useMemo(() => new Map((outcomes.data ?? []).map((o) => [o.event_id, o.outcome])), [outcomes.data]);
+  const taskDone = useMemo(() => new Set((tasks.data ?? []).filter((t) => t.status === "done").map((t) => t.id)), [tasks.data]);
   const todaysHabits = (habits.data ?? []).filter((h) => h.days.includes(String(new Date().getDay())));
 
   const toggleTask = async (t: Task) => {
     await api(`/api/tasks/${t.id}`, { method: "PATCH", body: { status: t.status === "done" ? "todo" : "done" } });
     tasks.reload();
-  };
-
-  /** Yapılmadan geçen blokları sonraki boş saatlere kaydır */
-  const catchUp = async () => {
-    setPlanning(true);
-    try {
-      const r = await api<{ moved: number; planned: unknown[]; unplanned: unknown[] }>("/api/schedule", {
-        body: { catchUp: true },
-      });
-      toast(
-        r.moved
-          ? `${r.planned.length} iş sonraki boş saatlere kaydırıldı${r.unplanned.length ? `, ${r.unplanned.length} iş sığmadı` : ""}`
-          : "Kaydırılacak blok yok",
-        "success",
-      );
-      reloadAll();
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      setPlanning(false);
-    }
   };
 
   const logHabit = async (h: Habit) => {
@@ -112,19 +99,12 @@ export default function TodayPage() {
         onNewEvent={newEvent}
       />
 
-      {/* Kaçırılan bloklar */}
-      {(status.data?.missed ?? 0) > 0 && (
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 dark:border-amber-500/40 dark:bg-amber-500/10">
-          <AlertTriangle className="shrink-0 text-amber-600" />
-          <p className="flex-1 text-sm">
-            <b>{status.data!.missed} iş</b> planlandığı saatte yapılmadı. Sonraki boş saatlere kaydırayım mı?
-          </p>
-          <button className="btn-primary" onClick={catchUp} disabled={planning}>
-            <RefreshCw size={16} className={planning ? "animate-spin" : ""} /> Planı kaydır
-          </button>
-        </div>
-      )}
+      <GuneBasla />
 
+      {/* Gün kaydıysa yeniden plan önerisi: onay olmadan hiçbir şey değişmez */}
+      <ReplanCard missed={status.data?.missed ?? 0} />
+
+      <CapacityCard offset={0} />
 
       <div className="grid gap-6 lg:grid-cols-5">
         <section className="card lift lg:col-span-3">
@@ -179,6 +159,11 @@ export default function TodayPage() {
                       )}
                     </div>
                   </button>
+                  {e.task_id && past && !taskDone.has(e.task_id) && (
+                    <div className="pb-1 pl-[4.75rem]">
+                      <BlockOutcome eventId={e.id} blockMin={Math.round((e.end_ms - e.start_ms) / 60_000)} outcome={outcomeOf.get(e.id)} />
+                    </div>
+                  )}
                 </li>
               );
             })}
@@ -187,6 +172,7 @@ export default function TodayPage() {
 
         <div className="space-y-6 lg:col-span-2">
           <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
+          <PostponedCard />
 
           <section className="card lift">
             <h2 className="mb-3 font-semibold">Bugünkü görevler</h2>
