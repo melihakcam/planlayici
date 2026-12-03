@@ -1,6 +1,7 @@
-import { addDays, all, run, ymd } from "./db";
+import { addDays, all, me, run, runAs, ymd } from "./db";
 import { createEvent, deleteEvent, listEvents } from "./events";
 import { dayWindow, getSettings } from "./settings";
+import { ASSIGNED_TO_ME, VISIBLE } from "./tasks";
 import { PRIORITY_GOOGLE_COLOR, TIME_PREFS, type Task } from "./types";
 
 type Slot = { start: number; end: number };
@@ -44,6 +45,26 @@ export async function freeSlots(fromMs: number, days: number): Promise<Slot[]> {
   return slots.map((sl) => ({ start: ceilStep(sl.start), end: sl.end })).filter((sl) => sl.end - sl.start >= STEP);
 }
 
+/**
+ * Belirli bir kullanıcının boş saatleri (kendi ayarları ve yalnızca kendi etkinlikleri dikkate alınır).
+ */
+export const freeSlotsOf = (userId: string, fromMs: number, days: number) => runAs(userId, () => freeSlots(fromMs, days));
+
+/** İki aralık listesinin kesişimi (ikisi de sıralı, kendi içinde çakışmasız). */
+export function intersectSlots(a: Slot[], b: Slot[], minMs = STEP): Slot[] {
+  const out: Slot[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    const start = Math.max(a[i].start, b[j].start);
+    const end = Math.min(a[i].end, b[j].end);
+    if (end - start >= minMs) out.push({ start, end });
+    if (a[i].end < b[j].end) i++;
+    else j++;
+  }
+  return out;
+}
+
 export type PlannedBlock = { taskId: string; title: string; start: string; end: string; late: boolean; part?: string };
 export type PlanResult = {
   planned: PlannedBlock[];
@@ -77,15 +98,15 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
   if (opts.replan) {
     const auto = await all<{ id: string }>(
       `SELECT e.id FROM events e JOIN tasks t ON t.id = e.task_id
-       WHERE e.deleted = 0 AND e.start_ms > ? AND t.status = 'todo'`,
+       WHERE e.user_id = @me AND e.deleted = 0 AND e.start_ms > ? AND t.status = 'todo'`,
       [now],
     );
     for (const a of auto) await deleteEvent(a.id).catch(() => {});
   }
 
   let tasks = await all<Task & { scheduled: number }>(
-    `SELECT t.*, (SELECT (COALESCE(SUM(e.end_ms - e.start_ms), 0) / 60000)::int FROM events e WHERE e.task_id = t.id AND e.deleted = 0) AS scheduled
-     FROM tasks t WHERE t.status = 'todo'`,
+    `SELECT t.*, (SELECT (COALESCE(SUM(e.end_ms - e.start_ms), 0) / 60000)::int FROM events e WHERE e.task_id = t.id AND e.deleted = 0 AND e.user_id = @me) AS scheduled
+     FROM tasks t WHERE t.status = 'todo' AND ${VISIBLE} AND ${ASSIGNED_TO_ME}`,
   );
   if (opts.taskIds?.length) tasks = tasks.filter((t) => opts.taskIds!.includes(t.id));
   // Alt görevi olan ana görevleri değil, alt görevleri planla.
@@ -212,7 +233,7 @@ export async function catchUp(): Promise<PlanResult & { moved: number }> {
   const now = Date.now();
   const missed = await all<{ event_id: string; task_id: string }>(
     `SELECT e.id AS event_id, t.id AS task_id FROM events e JOIN tasks t ON t.id = e.task_id
-     WHERE e.deleted = 0 AND t.status = 'todo' AND e.end_ms < ? AND e.end_ms > ?`,
+     WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND e.end_ms < ? AND e.end_ms > ?`,
     [now, now - 7 * 864e5],
   );
   if (!missed.length) return { planned: [], unplanned: [], moved: 0 };

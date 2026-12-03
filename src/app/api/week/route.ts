@@ -17,23 +17,23 @@ export const GET = route(async (req) => {
 
   const [done, focus, blocks, open, projects, habits, moods, note] = await Promise.all([
     all<{ id: string; title: string; completed_at: string; project_id: string | null }>(
-      "SELECT id, title, completed_at, project_id FROM tasks WHERE status = 'done' AND completed_at >= ? AND completed_at < ?",
+      "SELECT id, title, completed_at, project_id FROM tasks WHERE user_id = @me AND status = 'done' AND completed_at >= ? AND completed_at < ?",
       [s, e],
     ),
-    all<{ started_at: string; minutes: number }>("SELECT started_at, minutes FROM focus_sessions WHERE abandoned = 0 AND started_at >= ? AND started_at < ?", [s, e]),
+    all<{ started_at: string; minutes: number }>("SELECT started_at, minutes FROM focus_sessions WHERE user_id = @me AND abandoned = 0 AND started_at >= ? AND started_at < ?", [s, e]),
     all<{ start_ms: number; end_ms: number; task_id: string | null }>(
-      "SELECT start_ms, end_ms, task_id FROM events WHERE deleted = 0 AND all_day = 0 AND start_ms >= ? AND start_ms < ?",
+      "SELECT start_ms, end_ms, task_id FROM events WHERE user_id = @me AND deleted = 0 AND all_day = 0 AND start_ms >= ? AND start_ms < ?",
       [start.getTime(), end.getTime()],
     ),
     // Bu haftaya tarihlenmiş ama yapılmamış işler
     all<{ id: string; title: string; due: string; project_id: string | null }>(
-      "SELECT id, title, due, project_id FROM tasks WHERE status = 'todo' AND parent_id IS NULL AND due >= ? AND due < ? ORDER BY due",
+      "SELECT id, title, due, project_id FROM tasks WHERE user_id = @me AND status = 'todo' AND parent_id IS NULL AND due >= ? AND due < ? ORDER BY due",
       [ymd(start), ymd(end)],
     ),
     listProjectStats(start),
     listHabits(),
-    all<{ date: string; mood: number }>("SELECT date, mood FROM journal WHERE mood IS NOT NULL AND date >= ? AND date < ?", [ymd(start), ymd(end)]),
-    get<{ content: string }>("SELECT content FROM journal WHERE date = ?", [noteKey(start)]),
+    all<{ date: string; mood: number }>("SELECT date, mood FROM journal WHERE user_id = @me AND mood IS NOT NULL AND date >= ? AND date < ?", [ymd(start), ymd(end)]),
+    get<{ content: string }>("SELECT content FROM journal WHERE user_id = @me AND date = ?", [noteKey(start)]),
   ]);
 
   const days = keys.map((k) => ({ date: k, tasks: 0, focus: 0, busyHours: 0, taskHours: 0 }));
@@ -84,7 +84,7 @@ export const PUT = route(async (req) => {
   const b = await body<{ offset?: number; note?: string }>(req);
   const { start } = await weekRange(addDays(new Date(), (b.offset ?? 0) * 7));
   await run(
-    `INSERT INTO journal (date, content, updated_at) VALUES (@date, @content, @ts)
+    `INSERT INTO journal (user_id, date, content, updated_at) VALUES (@me, @date, @content, @ts)
      ON CONFLICT (user_id, date) DO UPDATE SET content = @content, updated_at = @ts`,
     { date: noteKey(start), content: b.note ?? "", ts: nowIso() },
   );

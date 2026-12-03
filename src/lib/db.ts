@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -8,12 +9,33 @@ import path from "node:path";
 process.env.TZ = process.env.APP_TIMEZONE || "Europe/Istanbul";
 
 /**
- * Tek kullanıcı modunda tüm satırların sahibi. Çok kullanıcıya geçildiğinde
- * oturumdaki kullanıcının id'si kullanılacak (kolonlar şimdiden hazır).
+ * Tek kullanıcı döneminde tüm satırların user_id değeri. İlk oluşturulan hesap bu id'yi alır;
+ * böylece mevcut veriler taşınmadan ilk kullanıcıya ait olur.
  */
-export const OWNER = "owner";
+export const FIRST_USER_ID = "owner";
 
-const SCHEMA_VERSION = 8;
+// ---------------------------------------------------------------------------
+// Geçerli kullanıcı. Rota sarmalayıcısı (http.ts) isteği runAs ile çalıştırır;
+// lib işlevleri me() ile kimin adına çalıştığını bilir, SQL'de ise "@me" yazılır.
+// ---------------------------------------------------------------------------
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __planlayiciUser: AsyncLocalStorage<string> | undefined;
+}
+const userStore = () => (globalThis.__planlayiciUser ??= new AsyncLocalStorage<string>());
+
+/** fn'i verilen kullanıcı adına çalıştırır. */
+export const runAs = <T>(userId: string, fn: () => Promise<T>): Promise<T> => userStore().run(userId, fn);
+
+/** Geçerli kullanıcının id'si; kullanıcı bağlamı yoksa hata verir (veri sızıntısını önler). */
+export function me(): string {
+  const id = userStore().getStore();
+  if (!id) throw new Error("Giriş gerekli");
+  return id;
+}
+
+const SCHEMA_VERSION = 9;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -124,6 +146,41 @@ CREATE TABLE IF NOT EXISTS journal (
 
 /** Gelecekteki şema değişiklikleri buraya sürüm sırasıyla eklenir. */
 const MIGRATIONS: Record<number, string> = {
+  // İki kullanıcı + ortak alan: mevcut satırların user_id değeri 'owner'dır ve ilk hesaba aittir.
+  9: `
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      display_name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    ALTER TABLE projects ADD COLUMN IF NOT EXISTS shared INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assignee TEXT;
+    ALTER TABLE google_account ADD COLUMN IF NOT EXISTS needs_reconnect INTEGER NOT NULL DEFAULT 0;
+    UPDATE google_account SET needs_reconnect = 1 WHERE refresh_token IS NULL AND last_error IS NOT NULL;
+    ALTER TABLE push_log ADD COLUMN IF NOT EXISTS user_id TEXT;
+    CREATE TABLE IF NOT EXISTS app_state (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tasks_user ON tasks(user_id);
+    CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id);
+    ALTER TABLE settings ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE google_account ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE calendars ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE events ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE projects ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE tasks ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE habits ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE focus_sessions ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE journal ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE push_subscriptions ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE week_projects ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE daily_plans ALTER COLUMN user_id DROP DEFAULT;
+    ALTER TABLE courses ALTER COLUMN user_id DROP DEFAULT;
+  `,
   // Telefon bildirimleri (Web Push): abonelikler, gönderim kaydı, alışkanlık hatırlatma aralığı
   8: `
     CREATE TABLE IF NOT EXISTS push_subscriptions (
@@ -336,10 +393,17 @@ export type Args = Record<string, unknown> | unknown[];
 const fix = (v: unknown) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
 
 function toPg(sql: string, args?: Args): Stmt {
-  if (!args) return { text: sql, params: [] };
-  if (Array.isArray(args)) {
+  // "@me" her iki biçimde de geçerli kullanıcının id'sine bağlanır.
+  if (!args || Array.isArray(args)) {
+    const list = args ?? [];
     let i = 0;
-    return { text: sql.replace(/\?/g, () => `$${++i}`), params: args.map(fix) };
+    let text = sql.replace(/\?/g, () => `$${++i}`);
+    const params = list.map(fix);
+    if (/@me\b/.test(text)) {
+      params.push(me());
+      text = text.replace(/@me\b/g, `$${params.length}`);
+    }
+    return { text, params };
   }
   const names: string[] = [];
   const text = sql.replace(/@([a-zA-Z_][a-zA-Z0-9_]*)/g, (_, n: string) => {
@@ -347,7 +411,7 @@ function toPg(sql: string, args?: Args): Stmt {
     if (idx < 0) idx = names.push(n) - 1;
     return `$${idx + 1}`;
   });
-  return { text, params: names.map((n) => fix(args[n])) };
+  return { text, params: names.map((n) => (n === "me" && !("me" in args) ? me() : fix(args[n]))) };
 }
 
 export async function all<T = Row>(sql: string, args?: Args): Promise<T[]> {

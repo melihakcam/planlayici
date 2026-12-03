@@ -1,13 +1,15 @@
-import { get } from "@/lib/db";
+import { get, runAs } from "@/lib/db";
 import { syncNow } from "@/lib/events";
+import { markRun } from "@/lib/health";
 import { json } from "@/lib/http";
+import { listUsers } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
  * Vercel Cron ile günde bir çağrılır: Supabase ücretsiz projesinin
- * hareketsizlikten duraklatılmasını önler ve Google Takvim'i senkronlar.
+ * hareketsizlikten duraklatılmasını önler ve her kullanıcının Google Takvim'ini senkronlar.
  */
 export async function GET(req: Request) {
   const secret = process.env.CRON_SECRET;
@@ -15,12 +17,15 @@ export async function GET(req: Request) {
     return json({ error: "Yetkisiz" }, 401);
   }
   await get("SELECT 1 AS ok");
-  let sync = "atlandı";
-  try {
-    await syncNow();
-    sync = "tamam";
-  } catch (e) {
-    sync = (e as Error).message;
+  const sync: Record<string, string> = {};
+  for (const u of await listUsers()) {
+    try {
+      await runAs(u.id, () => syncNow());
+      sync[u.username] = "tamam";
+    } catch (e) {
+      sync[u.username] = (e as Error).message;
+    }
   }
+  await markRun("last_cron", JSON.stringify(sync));
   return json({ ok: true, sync, at: new Date().toISOString() });
 }

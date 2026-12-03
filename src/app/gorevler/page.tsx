@@ -9,6 +9,14 @@ import { onChanged, toast } from "@/components/toast";
 import { addDays, api, relDay, useApi, ymd } from "@/lib/client";
 import { PRIORITY_COLOR, PRIORITY_LABEL, TIME_PREFS, type Project, type Task } from "@/lib/types";
 
+type Scope = "mine" | "shared" | "all";
+const SCOPES: { id: Scope; label: string }[] = [
+  { id: "mine", label: "Benim" },
+  { id: "shared", label: "Ortak" },
+  { id: "all", label: "Hepsi" },
+];
+type UserInfo = { id: string; display_name: string };
+
 type Filter = "all" | "today" | "upcoming" | "nodate" | "done" | `p:${string}`;
 
 const FILTERS: { id: Filter; label: string; icon: typeof Inbox }[] = [
@@ -24,6 +32,9 @@ const PROJECT_COLORS = ["#6366f1", "#ec4899", "#f59e0b", "#10b981", "#06b6d4", "
 export default function TasksPage() {
   const tasks = useApi<Task[]>("/api/tasks");
   const projects = useApi<Project[]>("/api/projects");
+  const everyProject = useApi<Project[]>("/api/projects?fikirler=1");
+  const who = useApi<{ me: string; users: UserInfo[] }>("/api/kullanicilar");
+  const [scope, setScope] = useState<Scope>("all");
   const [filter, setFilter] = useState<Filter>("all");
   const [editing, setEditing] = useState<Task | null>(null);
   const [planning, setPlanning] = useState(false);
@@ -34,7 +45,17 @@ export default function TasksPage() {
   const today = ymd(new Date());
   const week = ymd(addDays(new Date(), 7));
   const all = tasks.data ?? [];
-  const top = all.filter((t) => !t.parent_id);
+  const me = who.data?.me;
+  const users = who.data?.users ?? [];
+  const sharedIds = useMemo(() => new Set((everyProject.data ?? []).filter((p) => p.shared).map((p) => p.id)), [everyProject.data]);
+  const isShared = (t: Task) => Boolean(t.project_id && sharedIds.has(t.project_id));
+  /** Ortak işte kime ait: atanan kişi, "İkimiz" ya da (atanmamışsa) oluşturan */
+  const ownerLabel = (t: Task) =>
+    t.assignee === "ikimiz" ? "İkimiz" : users.find((u) => u.id === (t.assignee ?? t.user_id))?.display_name;
+  /** Benim: ortak olmayan kendi işlerim + ortak projelerde bana (ya da ikimize) atananlar */
+  const isMine = (t: Task) => !isShared(t) || t.assignee === me || t.assignee === "ikimiz" || (!t.assignee && t.user_id === me);
+  const scoped = all.filter((t) => (scope === "all" ? true : scope === "shared" ? isShared(t) : isMine(t)));
+  const top = scoped.filter((t) => !t.parent_id);
 
   const list = useMemo(() => {
     const todo = top.filter((t) => t.status === "todo");
@@ -130,6 +151,18 @@ export default function TasksPage() {
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 md:flex-row">
       <aside className="shrink-0 md:w-56">
+        <div className="mb-3 flex rounded-xl border border-theme p-0.5" role="group" aria-label="Kapsam">
+          {SCOPES.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => setScope(s.id)}
+              aria-pressed={scope === s.id}
+              className={`flex-1 rounded-lg px-2 py-1.5 text-sm font-medium ${scope === s.id ? "bg-[var(--primary-soft)] text-brand-700 dark:text-brand-200" : "muted"}`}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
         <div className="flex gap-1 overflow-x-auto pb-1 md:flex-col md:overflow-visible">
           {FILTERS.map(({ id, label, icon: Icon }) => (
             <FilterButton key={id} active={filter === id} onClick={() => setFilter(id)} count={counts(id)}>
@@ -146,7 +179,7 @@ export default function TasksPage() {
               </FilterButton>
               <button
                 onClick={() => removeProject(p)}
-                className="absolute right-9 top-2 hidden text-red-500 md:group-hover:block"
+                className={`absolute right-9 top-2 hidden text-red-500 ${p.user_id === me ? "md:group-hover:block" : ""}`}
                 aria-label="Listeyi sil"
               >
                 <Trash2 size={14} />
@@ -180,6 +213,7 @@ export default function TasksPage() {
             </button>
           </div>
         </header>
+        {scope === "shared" && <SharedFreeTime />}
         {filter !== "done" && (
           <div className="card">
             <QuickAdd
@@ -215,6 +249,7 @@ export default function TasksPage() {
                   key={t.id}
                   task={t}
                   project={projects.data?.find((p) => p.id === t.project_id)}
+                  assigneeLabel={isShared(t) ? ownerLabel(t) : undefined}
                   onToggle={() => toggle(t)}
                   onClick={() => setEditing(t)}
                   subCount={{ done: s.filter((x) => x.status === "done").length, total: s.length }}
@@ -229,9 +264,35 @@ export default function TasksPage() {
         task={editing}
         subtasks={editing ? subs(editing.id) : []}
         projects={projects.data ?? []}
+        users={users}
+        sharedIds={sharedIds}
         onClose={() => setEditing(null)}
         onChanged={tasks.reload}
       />
+    </div>
+  );
+}
+
+/** "İkimizin ortak boş saatleri": önümüzdeki 3 gün */
+function SharedFreeTime() {
+  const free = useApi<{ users: UserInfo[]; slots: { start: string; end: string }[] }>("/api/ortak?days=3");
+  const slots = free.data?.slots ?? [];
+  const day = (iso: string) => new Date(iso).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" });
+  const hm = (iso: string) => new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+  const byDay = new Map<string, { start: string; end: string }[]>();
+  for (const s of slots) byDay.set(day(s.start), [...(byDay.get(day(s.start)) ?? []), s]);
+  return (
+    <div className="card">
+      <h3 className="mb-1 text-sm font-semibold">İkimizin ortak boş saatleri · önümüzdeki 3 gün</h3>
+      {free.loading && <p className="muted text-sm">Hesaplanıyor…</p>}
+      {!free.loading && (free.data?.users.length ?? 0) < 2 && <p className="muted text-sm">İkinci hesap eklenince ortak boş saatler burada görünür.</p>}
+      {!free.loading && (free.data?.users.length ?? 0) >= 2 && slots.length === 0 && <p className="muted text-sm">Bu günlerde ikinizin de boş olduğu saat yok.</p>}
+      {[...byDay.entries()].map(([d, list]) => (
+        <p key={d} className="text-sm">
+          <span className="font-medium">{d}:</span>{" "}
+          {list.map((s) => `${hm(s.start)}–${hm(s.end)}`).join(" · ")}
+        </p>
+      ))}
     </div>
   );
 }
@@ -264,12 +325,16 @@ function TaskEditor({
   task,
   subtasks,
   projects,
+  users,
+  sharedIds,
   onClose,
   onChanged,
 }: {
   task: Task | null;
   subtasks: Task[];
   projects: Project[];
+  users: UserInfo[];
+  sharedIds: Set<string>;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -296,6 +361,7 @@ function TaskEditor({
           due: form.due || null,
           duration_min: form.duration_min,
           project_id: form.project_id || null,
+          assignee: form.assignee || null,
           repeat: form.repeat || null,
           chunk_min: form.chunk_min || null,
           time_pref: form.time_pref || null,
@@ -401,6 +467,20 @@ function TaskEditor({
               ))}
             </select>
           </div>
+          {form.project_id && sharedIds.has(form.project_id) && (
+            <div>
+              <span className="label">Kimin işi</span>
+              <select className="input" value={form.assignee ?? ""} onChange={(e) => set({ assignee: e.target.value || null })}>
+                <option value="">Oluşturan ({users.find((u) => u.id === task.user_id)?.display_name ?? "?"})</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.display_name}
+                  </option>
+                ))}
+                <option value="ikimiz">İkimiz</option>
+              </select>
+            </div>
+          )}
           <div>
             <span className="label">Parçalara böl</span>
             <select className="input" value={form.chunk_min ?? ""} onChange={(e) => set({ chunk_min: e.target.value ? Number(e.target.value) : null })}>

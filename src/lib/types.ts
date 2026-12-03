@@ -59,6 +59,10 @@ export type Task = {
   chunk_min: number | null;
   /** Tercih edilen zaman dilimi */
   time_pref: TimePref | null;
+  /** Görevi oluşturan kullanıcı */
+  user_id: string;
+  /** null = oluşturan, kullanıcı id'si ya da "ikimiz" */
+  assignee: string | null;
   /** Takvimde bu göreve ayrılmış toplam süre (dk) */
   scheduled_min?: number;
   event_start?: string | null;
@@ -93,6 +97,10 @@ export type Project = {
   deadline: string | null;
   weekly_hours: number;
   notes: string;
+  /** Sahibi (oluşturan) kullanıcı */
+  user_id: string;
+  /** 1 = ortak proje: iki kullanıcı da görür, işlerini düzenleyebilir */
+  shared: number;
 };
 
 /** Proje + bu haftaki ilerleme bilgisi */

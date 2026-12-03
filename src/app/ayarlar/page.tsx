@@ -10,6 +10,7 @@ import type { CalendarRow } from "@/lib/types";
 type GoogleStatus = {
   configured: boolean;
   connected: boolean;
+  needsReconnect?: boolean;
   redirectUri: string;
   email: string | null;
   name: string | null;
@@ -200,9 +201,12 @@ export default function SettingsPage() {
 
         {g?.configured && !g.connected && (
           <div className="space-y-3">
+            {g.needsReconnect && (
+              <p className="text-sm font-medium text-amber-700 dark:text-amber-300">Google bağlantısı koptu. Tek tıkla yeniden bağlanabilirsin; verilerin korunur.</p>
+            )}
             {g.lastError && <p className="text-sm text-red-600">{g.lastError}</p>}
             <a href="/api/google/connect" className="btn-primary">
-              <ExternalLink size={16} /> Google hesabını bağla
+              <ExternalLink size={16} /> {g.needsReconnect ? "Yeniden bağlan" : "Google hesabını bağla"}
             </a>
             <p className="muted text-xs">
               Google&apos;ın &quot;Bu uygulama doğrulanmadı&quot; uyarısı çıkarsa: <b>Gelişmiş</b> → <b>… adresine git</b>. Bu, kendi oluşturduğun uygulama için normaldir.
@@ -376,6 +380,8 @@ export default function SettingsPage() {
 
           <PushCard notify={form.notify} onChange={(notify) => set({ notify })} />
 
+          <AccountsCard />
+
           {/* Pomodoro */}
           <section className="card space-y-4">
             <h2 className="font-semibold">Odak (Pomodoro)</h2>
@@ -403,6 +409,70 @@ export default function SettingsPage() {
         </>
       )}
     </div>
+  );
+}
+
+/** Hesaplar: giriş yapılan kullanıcı, ikinci hesabı ekleme ve çıkış. */
+function AccountsCard() {
+  const who = useApi<{ me: string; users: { id: string; username: string; display_name: string }[] }>("/api/kullanicilar");
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ displayName: "", username: "", password: "" });
+  const [busy, setBusy] = useState(false);
+  const users = who.data?.users ?? [];
+
+  const add = async () => {
+    setBusy(true);
+    try {
+      await api("/api/kullanicilar", { body: f });
+      toast("Kullanıcı eklendi", "success");
+      setF({ displayName: "", username: "", password: "" });
+      setOpen(false);
+      who.reload();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const logout = async () => {
+    await fetch("/api/giris", { method: "DELETE" });
+    window.location.href = "/giris";
+  };
+
+  return (
+    <section className="card space-y-3">
+      <h2 className="font-semibold">Hesaplar</h2>
+      <p className="muted text-xs">Her kişinin görevleri, takvimi, ayarları ve istatistikleri kendine özeldir. Yalnızca ortak olarak işaretlenen projeler ikinizde de görünür.</p>
+      <ul className="space-y-1 text-sm">
+        {users.map((u) => (
+          <li key={u.id}>
+            <b>{u.display_name}</b> <span className="muted">@{u.username}{u.id === who.data?.me ? " · sen" : ""}</span>
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <div className="grid gap-2 sm:grid-cols-3">
+          <input className="input" placeholder="Görünen ad (ör. Esma)" value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
+          <input className="input" placeholder="Kullanıcı adı" autoCapitalize="none" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
+          <input className="input" type="password" placeholder="Şifre (en az 6)" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {users.length < 2 &&
+          (open ? (
+            <button className="btn-primary" disabled={busy || !f.username || !f.password} onClick={add}>
+              Kullanıcıyı ekle
+            </button>
+          ) : (
+            <button className="btn-ghost" onClick={() => setOpen(true)}>
+              <Plus size={16} /> Kullanıcı ekle
+            </button>
+          ))}
+        <button className="btn-ghost" onClick={logout}>
+          <LogOut size={16} /> Çıkış yap
+        </button>
+      </div>
+    </section>
   );
 }
 

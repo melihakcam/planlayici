@@ -1,6 +1,8 @@
 import webpush from "web-push";
-import { addDays, all, get, nowIso, parseYmd, run, ymd } from "./db";
+import { addDays, all, get, me, nowIso, parseYmd, run, runAs, ymd } from "./db";
 import { getSettings } from "./settings";
+import { ASSIGNED_TO_ME, VISIBLE } from "./tasks";
+import { listUsers } from "./users";
 
 /**
  * Telefon bildirimleri (Web Push). Dış bir zamanlayıcı (cron-job.org) /api/tick'i
@@ -26,18 +28,18 @@ export type PushMessage = { title: string; body: string; url?: string; tag?: str
 
 export async function subscribe(s: { endpoint: string; keys: { p256dh: string; auth: string } }) {
   await run(
-    `INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?)
-     ON CONFLICT (endpoint) DO UPDATE SET p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth`,
+    `INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, created_at) VALUES (?, @me, ?, ?, ?)
+     ON CONFLICT (endpoint) DO UPDATE SET user_id = EXCLUDED.user_id, p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth`,
     [s.endpoint, s.keys.p256dh, s.keys.auth, nowIso()],
   );
 }
 
-export const unsubscribe = (endpoint: string) => run("DELETE FROM push_subscriptions WHERE endpoint = ?", [endpoint]);
+export const unsubscribe = (endpoint: string) => run("DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = @me", [endpoint]);
 
-/** Tüm kayıtlı cihazlara gönderir; süresi dolmuş abonelikleri siler. */
+/** Geçerli kullanıcının kayıtlı cihazlarına gönderir; süresi dolmuş abonelikleri siler. */
 export async function sendToAll(msg: PushMessage) {
   configure();
-  const subs = await all<Sub>("SELECT endpoint, p256dh, auth FROM push_subscriptions");
+  const subs = await all<Sub>("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = @me");
   let sent = 0;
   for (const s of subs) {
     try {
@@ -56,8 +58,8 @@ export async function sendToAll(msg: PushMessage) {
 /** Anahtar daha önce kullanılmadıysa kaydeder ve true döner (aynı bildirim iki kez gitmesin). */
 async function claim(key: string) {
   const r = await all<{ key: string }>(
-    "INSERT INTO push_log (key, sent_at) VALUES (?, ?) ON CONFLICT (key) DO NOTHING RETURNING key",
-    [key, nowIso()],
+    "INSERT INTO push_log (key, user_id, sent_at) VALUES (?, @me, ?) ON CONFLICT (key) DO NOTHING RETURNING key",
+    [`${me()}:${key}`, nowIso()],
   );
   return r.length > 0;
 }
@@ -71,8 +73,26 @@ const at = (date: string, hhmm: string) => {
 const due = (t: number, now: number) => t <= now && t > now - LOOKBACK;
 const hm = (ms: number) => new Date(ms).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
 
-/** Şu an gönderilmesi gereken bildirimleri bulur ve yollar. */
+/** Tüm kullanıcılar için şu an gönderilmesi gereken bildirimleri yollar. */
 export async function tick(now = Date.now()) {
+  let due = 0;
+  let sent = 0;
+  for (const u of await listUsers()) {
+    try {
+      const r = await runAs(u.id, () => tickUser(now));
+      due += r.due;
+      sent += r.sent;
+    } catch (e) {
+      console.error("[tick]", u.username, (e as Error).message);
+    }
+  }
+  // Eski gönderim kayıtlarını temizle
+  if (new Date(now).getMinutes() < 5) await run("DELETE FROM push_log WHERE sent_at < ?", [new Date(now - 3 * 864e5).toISOString()]);
+  return { due, sent };
+}
+
+/** Geçerli kullanıcı için bildirimleri bulur ve yollar. */
+async function tickUser(now: number) {
   const s = await getSettings();
   const n = s.notify;
   const today = ymd(new Date(now));
@@ -90,8 +110,8 @@ export async function tick(now = Date.now()) {
     series_id: string | null;
   }>(
     `SELECT e.id, e.title, e.location, e.start_ms, e.end_ms, e.calendar_id, e.series_id
-     FROM events e JOIN calendars c ON c.id = e.calendar_id
-     WHERE e.deleted = 0 AND e.all_day = 0 AND c.selected = 1 AND e.start_ms > ? AND e.start_ms < ?`,
+     FROM events e JOIN calendars c ON c.id = e.calendar_id AND c.user_id = e.user_id
+     WHERE e.user_id = @me AND e.deleted = 0 AND e.all_day = 0 AND c.selected = 1 AND e.start_ms > ? AND e.start_ms < ?`,
     [now - LOOKBACK, now + 120 * M],
   );
   for (const e of events) {
@@ -122,8 +142,8 @@ export async function tick(now = Date.now()) {
     ].filter((x) => due(x.when, now));
     for (const slot of slots) {
       const [tasks, projects] = await Promise.all([
-        all<{ id: string; title: string }>("SELECT id, title FROM tasks WHERE status = 'todo' AND due = ?", [slot.date]),
-        all<{ id: string; name: string }>("SELECT id, name FROM projects WHERE status = 'active' AND deadline = ?", [slot.date]),
+        all<{ id: string; title: string }>(`SELECT t.id, t.title FROM tasks t WHERE t.status = 'todo' AND t.due = ? AND ${VISIBLE} AND ${ASSIGNED_TO_ME}`, [slot.date]),
+        all<{ id: string; name: string }>("SELECT id, name FROM projects WHERE status = 'active' AND deadline = ? AND (user_id = @me OR shared = 1)", [slot.date]),
       ]);
       const names = [...projects.map((p) => p.name), ...tasks.map((t) => t.title)];
       if (names.length)
@@ -139,7 +159,7 @@ export async function tick(now = Date.now()) {
 
   // 3) "Yarını planla" — yarın için henüz oturum yerleştirilmediyse
   if (n.planTime && due(at(today, n.planTime), now)) {
-    const plan = await get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE date = ?", [tomorrow]);
+    const plan = await get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE user_id = @me AND date = ?", [tomorrow]);
     if (!plan?.planned_at)
       out.push({ key: `plan:${tomorrow}`, title: "Yarını planlayalım", body: "Yarın kaçta boşsun, neye çalışacaksın? 1 dakikanı al.", url: "/planla", tag: "plan" });
   }
@@ -148,7 +168,7 @@ export async function tick(now = Date.now()) {
   const habits = await all<{ id: string; name: string; days: string; target: number; remind_every: number; remind_start: string; remind_end: string; count: number | null }>(
     `SELECT h.id, h.name, h.days, h.target, h.remind_every, h.remind_start, h.remind_end, l.count
      FROM habits h LEFT JOIN habit_logs l ON l.habit_id = h.id AND l.date = ?
-     WHERE h.archived = 0 AND h.remind_every IS NOT NULL`,
+     WHERE h.user_id = @me AND h.archived = 0 AND h.remind_every IS NOT NULL`,
     [today],
   );
   const weekday = String(new Date(now).getDay());
@@ -175,7 +195,5 @@ export async function tick(now = Date.now()) {
     if (!(await claim(m.key))) continue;
     sent += await sendToAll(m);
   }
-  // Eski gönderim kayıtlarını temizle
-  if (new Date(now).getMinutes() < 5) await run("DELETE FROM push_log WHERE sent_at < ?", [new Date(now - 3 * 864e5).toISOString()]);
   return { due: out.length, sent };
 }

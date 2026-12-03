@@ -39,15 +39,15 @@ function clean(input: CourseInput, cur?: Course) {
 }
 
 export function listCourses() {
-  return all<Course>("SELECT * FROM courses ORDER BY weekday, start_time");
+  return all<Course>("SELECT * FROM courses WHERE user_id = @me ORDER BY weekday, start_time");
 }
 
 export async function createCourse(input: CourseInput) {
   const id = uid();
   await batch([
     {
-      sql: `INSERT INTO courses (id, name, code, instructor, room, weekday, start_time, end_time, created_at)
-            VALUES (@id, @name, @code, @instructor, @room, @weekday, @start_time, @end_time, @created_at)`,
+      sql: `INSERT INTO courses (id, user_id, name, code, instructor, room, weekday, start_time, end_time, created_at)
+            VALUES (@id, @me, @name, @code, @instructor, @room, @weekday, @start_time, @end_time, @created_at)`,
       args: { id, ...clean(input), created_at: nowIso() },
     },
   ]);
@@ -55,7 +55,7 @@ export async function createCourse(input: CourseInput) {
 }
 
 export async function updateCourse(id: string, input: CourseInput) {
-  const cur = await get<Course>("SELECT * FROM courses WHERE id = ?", [id]);
+  const cur = await get<Course>("SELECT * FROM courses WHERE id = ? AND user_id = @me", [id]);
   if (!cur) throw new Error("Ders bulunamadı");
   await batch([
     {
@@ -68,8 +68,8 @@ export async function updateCourse(id: string, input: CourseInput) {
 
 export async function deleteCourse(id: string) {
   await batch([
-    { sql: "DELETE FROM events WHERE series_id = ?", args: [`course:${id}`] },
-    { sql: "DELETE FROM courses WHERE id = ?", args: [id] },
+    { sql: "DELETE FROM events WHERE series_id = ? AND user_id = @me", args: [`course:${id}`] },
+    { sql: "DELETE FROM courses WHERE id = ? AND user_id = @me", args: [id] },
   ]);
 }
 
@@ -90,15 +90,15 @@ export async function generateSchedule() {
   const stmts: { sql: string; args?: Args }[] = [
     // Önceki program (eski elle eklenmiş "🎓" dersler dahil) temizlenir
     {
-      sql: `DELETE FROM events WHERE calendar_id = ? AND (series_id LIKE 'course:%' OR series_id LIKE 'exam:%' OR title LIKE '🎓 %')`,
+      sql: `DELETE FROM events WHERE user_id = @me AND calendar_id = ? AND (series_id LIKE 'course:%' OR series_id LIKE 'exam:%' OR title LIKE '🎓 %')`,
       args: [SCHOOL_CALENDAR],
     },
   ];
   const insert = (row: Record<string, unknown>) =>
     stmts.push({
-      sql: `INSERT INTO events (id, calendar_id, title, description, location, start, "end", start_ms, end_ms, all_day,
+      sql: `INSERT INTO events (id, user_id, calendar_id, title, description, location, start, "end", start_ms, end_ms, all_day,
               series_id, reminder_min, dirty, deleted, created_at, updated_at)
-            VALUES (@id, @calendar_id, @title, @description, @location, @start, @end, @start_ms, @end_ms, @all_day,
+            VALUES (@id, @me, @calendar_id, @title, @description, @location, @start, @end, @start_ms, @end_ms, @all_day,
               @series_id, @reminder_min, 0, 0, @ts, @ts)`,
       args: { ...row, calendar_id: SCHOOL_CALENDAR, ts },
     });

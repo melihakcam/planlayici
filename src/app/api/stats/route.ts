@@ -11,19 +11,19 @@ export const GET = route(async (req) => {
   const keys = Array.from({ length: days }, (_, i) => ymd(addDays(start, i)));
 
   const [done, focus, events, habitList, open, overdue] = await Promise.all([
-    all<{ completed_at: string }>("SELECT completed_at FROM tasks WHERE status = 'done' AND completed_at >= ?", [
+    all<{ completed_at: string }>("SELECT completed_at FROM tasks WHERE user_id = @me AND status = 'done' AND completed_at >= ?", [
       start.toISOString(),
     ]),
-    all<{ started_at: string; minutes: number }>("SELECT started_at, minutes FROM focus_sessions WHERE abandoned = 0 AND started_at >= ?", [
+    all<{ started_at: string; minutes: number }>("SELECT started_at, minutes FROM focus_sessions WHERE user_id = @me AND abandoned = 0 AND started_at >= ?", [
       start.toISOString(),
     ]),
     all<{ start_ms: number; end_ms: number }>(
-      "SELECT start_ms, end_ms FROM events WHERE deleted = 0 AND all_day = 0 AND start_ms >= ? AND start_ms < ?",
+      "SELECT start_ms, end_ms FROM events WHERE user_id = @me AND deleted = 0 AND all_day = 0 AND start_ms >= ? AND start_ms < ?",
       [start.getTime(), addDays(start, days).getTime()],
     ),
     listHabits(),
-    get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks WHERE status = 'todo'"),
-    get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks WHERE status = 'todo' AND due < ?", [ymd(new Date())]),
+    get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks WHERE user_id = @me AND status = 'todo'"),
+    get<{ n: number }>("SELECT COUNT(*) AS n FROM tasks WHERE user_id = @me AND status = 'todo' AND due < ?", [ymd(new Date())]),
   ]);
 
   const byDay = keys.map((k) => ({ date: k, tasks: 0, focus: 0, eventHours: 0, habits: 0, habitsPlanned: 0 }));

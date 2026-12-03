@@ -10,6 +10,10 @@ export async function api<T = unknown>(url: string, opts: { method?: string; bod
     cache: "no-store",
   });
   const data = await res.json().catch(() => ({}));
+  // Oturum düştüyse giriş sayfasına dön.
+  if (res.status === 401 && typeof window !== "undefined" && !window.location.pathname.startsWith("/giris")) {
+    window.location.href = `/giris?next=${encodeURIComponent(window.location.pathname)}`;
+  }
   if (!res.ok) throw new Error(data.error || `İstek başarısız (${res.status})`);
   return data as T;
 }

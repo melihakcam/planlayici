@@ -41,17 +41,17 @@ export async function getPlanData(date: string) {
   const { from, to } = dayRange(date);
   const [projects, chosen, placed, today] = await Promise.all([
     all<{ id: string; name: string; color: string; area: string }>(
-      "SELECT id, name, color, area FROM projects WHERE status = 'active' ORDER BY created_at",
+      "SELECT id, name, color, area FROM projects WHERE status = 'active' AND (user_id = @me OR shared = 1) ORDER BY created_at",
     ),
-    all<{ project_id: string; sessions: number }>("SELECT project_id, sessions FROM week_projects WHERE week = ?", [week]),
+    all<{ project_id: string; sessions: number }>("SELECT project_id, sessions FROM week_projects WHERE week = ? AND user_id = @me", [week]),
     all<{ series_id: string; n: number }>(
       `SELECT series_id, COUNT(*)::int AS n FROM events
-       WHERE deleted = 0 AND series_id LIKE 'oturum:%' AND start_ms >= ? AND start_ms < ? GROUP BY series_id`,
+       WHERE user_id = @me AND deleted = 0 AND series_id LIKE 'oturum:%' AND start_ms >= ? AND start_ms < ? GROUP BY series_id`,
       [start.getTime(), end.getTime()],
     ),
     all<{ id: string; title: string; start: string; end: string; series_id: string }>(
       `SELECT id, title, start, "end", series_id FROM events
-       WHERE deleted = 0 AND series_id LIKE 'oturum:%' AND start_ms >= ? AND start_ms < ? ORDER BY start_ms`,
+       WHERE user_id = @me AND deleted = 0 AND series_id LIKE 'oturum:%' AND start_ms >= ? AND start_ms < ? ORDER BY start_ms`,
       [from, to],
     ),
   ]);
@@ -71,11 +71,11 @@ export async function getPlanData(date: string) {
 export async function saveWeek(date: string, items: PlanItem[]) {
   const week = ymd((await weekRange(parseYmd(date))).start);
   await batch([
-    { sql: "DELETE FROM week_projects WHERE week = ?", args: [week] },
+    { sql: "DELETE FROM week_projects WHERE week = ? AND user_id = @me", args: [week] },
     ...items
       .filter((i) => i.sessions > 0)
       .map((i) => ({
-        sql: "INSERT INTO week_projects (week, project_id, sessions) VALUES (?, ?, ?)",
+        sql: "INSERT INTO week_projects (user_id, week, project_id, sessions) VALUES (@me, ?, ?, ?)",
         args: [week, i.projectId, Math.min(40, Math.round(i.sessions))],
       })),
   ]);
@@ -87,11 +87,11 @@ export async function saveWeek(date: string, items: PlanItem[]) {
  */
 export async function planDay(date: string, windows: Window[], items: PlanItem[], dryRun: boolean) {
   const { from, to } = dayRange(date);
-  const projects = await all<{ id: string; name: string; color: string }>("SELECT id, name, color FROM projects");
+  const projects = await all<{ id: string; name: string; color: string }>("SELECT id, name, color FROM projects WHERE user_id = @me OR shared = 1");
   const byId = new Map(projects.map((p) => [p.id, p]));
   const busy = await all<{ start_ms: number; end_ms: number }>(
-    `SELECT e.start_ms, e.end_ms FROM events e JOIN calendars c ON c.id = e.calendar_id
-     WHERE e.deleted = 0 AND e.all_day = 0 AND c.selected = 1 AND (e.series_id IS NULL OR e.series_id NOT LIKE 'oturum:%')
+    `SELECT e.start_ms, e.end_ms FROM events e JOIN calendars c ON c.id = e.calendar_id AND c.user_id = e.user_id
+     WHERE e.user_id = @me AND e.deleted = 0 AND e.all_day = 0 AND c.selected = 1 AND (e.series_id IS NULL OR e.series_id NOT LIKE 'oturum:%')
        AND e.start_ms < ? AND e.end_ms > ?`,
     [to + 86_400_000, from],
   );
@@ -138,16 +138,16 @@ export async function planDay(date: string, windows: Window[], items: PlanItem[]
     const ts = nowIso();
     await batch([
       {
-        sql: "DELETE FROM events WHERE calendar_id = ? AND series_id LIKE 'oturum:%' AND start_ms >= ? AND start_ms < ?",
+        sql: "DELETE FROM events WHERE user_id = @me AND calendar_id = ? AND series_id LIKE 'oturum:%' AND start_ms >= ? AND start_ms < ?",
         args: [PLAN_CAL, from, to],
       },
       ...placed.map((s) => ({
-        sql: `INSERT INTO events (id, calendar_id, title, start, "end", start_ms, end_ms, series_id, dirty, created_at, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+        sql: `INSERT INTO events (user_id, id, calendar_id, title, start, "end", start_ms, end_ms, series_id, dirty, created_at, updated_at)
+              VALUES (@me, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
         args: [uid(), PLAN_CAL, s.title, s.start, s.end, Date.parse(s.start), Date.parse(s.end), `oturum:${s.projectId}`, ts, ts],
       })),
       {
-        sql: `INSERT INTO daily_plans (date, planned_at) VALUES (?, ?)
+        sql: `INSERT INTO daily_plans (user_id, date, planned_at) VALUES (@me, ?, ?)
               ON CONFLICT (user_id, date) DO UPDATE SET planned_at = EXCLUDED.planned_at`,
         args: [date, ts],
       },

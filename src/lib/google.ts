@@ -1,4 +1,4 @@
-import { batch, get, OWNER, run } from "./db";
+import { batch, get, me, run } from "./db";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -15,6 +15,8 @@ export type GoogleAccount = {
   expires_at: number | null;
   last_sync: string | null;
   last_error: string | null;
+  /** Yenileme anahtarı iptal olduğunda/süresi dolduğunda 1: kullanıcı yeniden bağlanmalı */
+  needs_reconnect: number;
 };
 
 export class GoogleError extends Error {
@@ -47,7 +49,7 @@ export function authUrl(state: string) {
 
 /** Ham satır (yenileme anahtarı olmasa da) — durum ekranı için. */
 export async function getAccountRow(): Promise<GoogleAccount | null> {
-  return (await get<GoogleAccount>("SELECT * FROM google_account WHERE user_id = ?", [OWNER])) ?? null;
+  return (await get<GoogleAccount>("SELECT * FROM google_account WHERE user_id = @me")) ?? null;
 }
 
 /** Yalnızca kullanılabilir (yenileme anahtarı olan) bağlantı. */
@@ -61,7 +63,7 @@ export async function setAccountField(fields: Partial<GoogleAccount>) {
   if (!keys.length) return;
   await run(`UPDATE google_account SET ${keys.map((k) => `${k} = @${k}`).join(", ")} WHERE user_id = @uid`, {
     ...fields,
-    uid: OWNER,
+    uid: me(),
   });
 }
 
@@ -94,9 +96,9 @@ export async function connectWithCode(code: string) {
     `INSERT INTO google_account (user_id, email, name, picture, access_token, refresh_token, expires_at, last_error)
      VALUES (@uid, @email, @name, @picture, @access, @refresh, @exp, NULL)
      ON CONFLICT(user_id) DO UPDATE SET email=@email, name=@name, picture=@picture, access_token=@access,
-       refresh_token=@refresh, expires_at=@exp, last_error=NULL`,
+       refresh_token=@refresh, expires_at=@exp, last_error=NULL, needs_reconnect=0`,
     {
-      uid: OWNER,
+      uid: me(),
       email: info.email ?? null,
       name: info.name ?? null,
       picture: info.picture ?? null,
@@ -122,6 +124,7 @@ export async function accessToken(): Promise<string | null> {
       await setAccountField({
         refresh_token: null,
         access_token: null,
+        needs_reconnect: 1,
         last_error: "Google oturumu sona erdi, lütfen yeniden bağlanın.",
       });
       return null;
@@ -153,11 +156,11 @@ export async function disconnect() {
   }
   // Google'dan gelen etkinlikler artık senkronlanamayacağı için yerelden kaldırılır.
   await batch([
-    { sql: "DELETE FROM google_account WHERE user_id = ?", args: [OWNER] },
+    { sql: "DELETE FROM google_account WHERE user_id = @me" },
     {
-      sql: "UPDATE tasks SET event_id = NULL WHERE event_id IN (SELECT id FROM events WHERE google_id IS NOT NULL)",
+      sql: "UPDATE tasks SET event_id = NULL WHERE event_id IN (SELECT id FROM events WHERE google_id IS NOT NULL AND user_id = @me)",
     },
-    { sql: "DELETE FROM events WHERE google_id IS NOT NULL" },
-    { sql: "DELETE FROM calendars WHERE id NOT LIKE 'local:%'" },
+    { sql: "DELETE FROM events WHERE google_id IS NOT NULL AND user_id = @me" },
+    { sql: "DELETE FROM calendars WHERE id NOT LIKE 'local:%' AND user_id = @me" },
   ]);
 }

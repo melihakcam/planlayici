@@ -171,7 +171,10 @@ function ProjectCard({ p, onClick }: { p: ProjectStats; onClick: () => void }) {
       <div className="flex items-start gap-2">
         <span className="mt-1.5 h-3 w-3 shrink-0 rounded-full" style={{ background: p.color }} />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold">{p.name}</p>
+          <p className="truncate font-semibold">
+            {p.name}
+            {p.shared ? <span className="chip ml-2 bg-violet-500/15 align-middle text-violet-700 dark:text-violet-300">Ortak</span> : null}
+          </p>
           <p className="muted text-xs">
             {p.open_tasks} açık iş · {p.done_tasks} bitti
             {p.status !== "active" && ` · ${STATUS_LABEL[p.status]}`}
@@ -252,16 +255,19 @@ function ProjectEditor({
   onChanged: () => void;
 }) {
   const [f, setF] = useState<Partial<ProjectStats>>({});
+  const who = useApi<{ me: string }>("/api/kullanicilar");
   useEffect(() => {
     if (project) setF(project);
   }, [project]);
   if (!project) return null;
   const set = (p: Partial<ProjectStats>) => setF((x) => ({ ...x, ...p }));
   const isNew = !project.id;
+  // Ortak yapma/bırakma ve silme yalnızca projenin sahibinde.
+  const isOwner = isNew || project.user_id === who.data?.me;
 
   const save = async () => {
     if (!f.name?.trim()) return toast("Proje adı girin", "error");
-    const body = { name: f.name, area: f.area, color: f.color, status: f.status, deadline: f.deadline || null, weekly_hours: f.weekly_hours, notes: f.notes };
+    const body = { name: f.name, area: f.area, color: f.color, status: f.status, deadline: f.deadline || null, weekly_hours: f.weekly_hours, notes: f.notes, ...(isOwner ? { shared: f.shared ? 1 : 0 } : {}) };
     try {
       if (isNew) await api("/api/projects", { body });
       else await api(`/api/projects/${project.id}`, { method: "PATCH", body });
@@ -317,6 +323,17 @@ function ProjectEditor({
             ))}
           </div>
         </div>
+        {isOwner ? (
+          <label className="flex items-start gap-2 rounded-xl border border-theme p-3 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={Boolean(f.shared)} onChange={(e) => set({ shared: e.target.checked ? 1 : 0 })} />
+            <span>
+              <b>Ortak proje</b>
+              <span className="muted block text-xs">İkinci hesap da bu projeyi ve işlerini görür, düzenler; işleri kişiye atayabilirsiniz.</span>
+            </span>
+          </label>
+        ) : (
+          <p className="muted text-xs">Bu ortak bir proje; ayarlarını sahibi değiştirir.</p>
+        )}
         <textarea className="input min-h-16" placeholder="Notlar (fikrin detayı, hedef, bağlantılar…)" value={f.notes ?? ""} onChange={(e) => set({ notes: e.target.value })} />
 
         {!isNew && (
@@ -335,7 +352,7 @@ function ProjectEditor({
         )}
 
         <div className="flex justify-between gap-2">
-          {!isNew ? (
+          {!isNew && isOwner ? (
             <button className="btn-danger" onClick={remove}>
               <Trash2 size={16} /> Sil
             </button>

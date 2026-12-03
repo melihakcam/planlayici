@@ -1,5 +1,5 @@
 import { getCalendar, isLocalCalendar, isWritable, listCalendars, syncCalendarList } from "./calendars";
-import { addDays, all, batch, get, nowIso, parseYmd, run, uid, ymd, type Args } from "./db";
+import { addDays, all, batch, get, me, nowIso, parseYmd, run, uid, ymd, type Args } from "./db";
 import { getAccount, getAccountRow, gfetch, GoogleError, setAccountField } from "./google";
 import { getSettings } from "./settings";
 import type { EventRow } from "./types";
@@ -25,7 +25,7 @@ export type EventInput = {
   repeatUntil?: string | null;
 };
 
-const getRow = (id: string) => get<EventRow>("SELECT * FROM events WHERE id = ?", [id]);
+const getRow = (id: string) => get<EventRow>("SELECT * FROM events WHERE id = ? AND user_id = @me", [id]);
 const calPath = (calendarId: string) => `/calendars/${encodeURIComponent(calendarId)}/events`;
 const gone = (err: unknown) => err instanceof GoogleError && (err.status === 404 || err.status === 410);
 
@@ -49,8 +49,8 @@ export function listEvents(fromMs: number, toMs: number) {
   return all<EventRow>(
     `SELECT e.*, c.color AS calendar_color, c.summary AS calendar_name,
        CASE WHEN c.access_role IN ('reader', 'freeBusyReader') THEN 0 ELSE 1 END AS writable
-     FROM events e LEFT JOIN calendars c ON c.id = e.calendar_id
-     WHERE e.deleted = 0 AND e.start_ms < ? AND e.end_ms > ? ORDER BY e.start_ms`,
+     FROM events e LEFT JOIN calendars c ON c.id = e.calendar_id AND c.user_id = e.user_id
+     WHERE e.user_id = @me AND e.deleted = 0 AND e.start_ms < ? AND e.end_ms > ? ORDER BY e.start_ms`,
     [toMs, fromMs],
   );
 }
@@ -64,9 +64,9 @@ type NewRow = Omit<EventRow, "created_at" | "updated_at" | "deleted">;
 function insertStmt(row: NewRow): { sql: string; args: Args } {
   const ts = nowIso();
   return {
-    sql: `INSERT INTO events (id, calendar_id, title, description, location, start, "end", start_ms, end_ms, all_day, color_id,
+    sql: `INSERT INTO events (id, user_id, calendar_id, title, description, location, start, "end", start_ms, end_ms, all_day, color_id,
       reminder_min, google_id, recurring_event_id, recurrence, series_id, task_id, dirty, deleted, created_at, updated_at)
-     VALUES (@id, @calendar_id, @title, @description, @location, @start, @end, @start_ms, @end_ms, @all_day, @color_id,
+     VALUES (@id, @me, @calendar_id, @title, @description, @location, @start, @end, @start_ms, @end_ms, @all_day, @color_id,
       @reminder_min, @google_id, @recurring_event_id, @recurrence, @series_id, @task_id, @dirty, 0, @ts, @ts)`,
     args: { ...row, ts },
   };
@@ -191,7 +191,7 @@ export async function createEvent(input: EventInput): Promise<EventRow> {
     await pullInstances(calendarId, id, gid).catch((e) => console.error("[tekrar örnekleri]", e));
     return (
       (await getRow(id)) ??
-      (await get<EventRow>("SELECT * FROM events WHERE recurring_event_id = ? ORDER BY start_ms LIMIT 1", [gid]))!
+      (await get<EventRow>("SELECT * FROM events WHERE recurring_event_id = ? AND user_id = @me ORDER BY start_ms LIMIT 1", [gid]))!
     );
   }
 
@@ -298,7 +298,7 @@ export async function deleteEvent(id: string, series = false) {
         if (!gone(e)) throw e;
       }
     }
-    const rows = await all<{ id: string }>("SELECT id FROM events WHERE recurring_event_id = ? AND calendar_id = ?", [
+    const rows = await all<{ id: string }>("SELECT id FROM events WHERE recurring_event_id = ? AND calendar_id = ? AND user_id = @me", [
       cur.recurring_event_id,
       cur.calendar_id,
     ]);
@@ -307,7 +307,7 @@ export async function deleteEvent(id: string, series = false) {
   }
   const ids =
     series && cur.series_id
-      ? (await all<{ id: string }>("SELECT id FROM events WHERE series_id = ?", [cur.series_id])).map((r) => r.id)
+      ? (await all<{ id: string }>("SELECT id FROM events WHERE series_id = ? AND user_id = @me", [cur.series_id])).map((r) => r.id)
       : [id];
   await run(`UPDATE events SET deleted = 1, dirty = 1, updated_at = ? WHERE id IN (${ids.map(() => "?").join(",")})`, [
     nowIso(),
@@ -502,7 +502,7 @@ export async function pullFromGoogle() {
   }
 
   // Yerel Google kayıtlarını tek sorguda al, farkları hesapla, tek toplu işlemde yaz.
-  const local = await all<EventRow>("SELECT * FROM events WHERE google_id IS NOT NULL");
+  const local = await all<EventRow>("SELECT * FROM events WHERE google_id IS NOT NULL AND user_id = @me");
   const key = (cal: string, gid: string) => `${cal}\n${gid}`;
   const byKey = new Map(local.map((e) => [key(e.calendar_id, e.google_id!), e]));
   const seen = new Set<string>();
@@ -566,17 +566,19 @@ export async function pullFromGoogle() {
   if (errors.length) throw new Error(`Bazı takvimler alınamadı — ${errors.join("; ")}`);
 }
 
-let running: Promise<void> | null = null;
+/** Kullanıcı başına devam eden senkron (aynı anda iki kez çalışmasın). */
+const running = new Map<string, Promise<void>>();
 
 /** Önce bekleyen yerel değişiklikleri gönderir, sonra Google'dan çeker. */
 export function syncNow() {
-  if (!running) {
-    running = (async () => {
+  const userId = me();
+  if (!running.has(userId)) {
+    const p = (async () => {
       if (!(await getAccount())) return;
-      const dirty = await all<{ id: string }>("SELECT id FROM events WHERE dirty = 1 AND calendar_id NOT LIKE 'local:%'");
+      const dirty = await all<{ id: string }>("SELECT id FROM events WHERE dirty = 1 AND calendar_id NOT LIKE 'local:%' AND user_id = @me");
       for (const d of dirty) await pushEvent(d.id);
       await pullFromGoogle();
-      const left = (await get<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE dirty = 1 AND calendar_id NOT LIKE 'local:%'"))!.n;
+      const left = (await get<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE dirty = 1 AND calendar_id NOT LIKE 'local:%' AND user_id = @me"))!.n;
       await setAccountField({ last_sync: nowIso(), ...(left === 0 ? { last_error: null } : {}) });
     })()
       .catch(async (e) => {
@@ -584,8 +586,9 @@ export function syncNow() {
         throw e;
       })
       .finally(() => {
-        running = null;
+        running.delete(userId);
       });
+    running.set(userId, p);
   }
-  return running;
+  return running.get(userId)!;
 }

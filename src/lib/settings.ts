@@ -77,7 +77,7 @@ export function dayWindow(s: Settings, weekday: number): { start: string; end: s
 }
 
 export async function getSettings(): Promise<Settings> {
-  const rows = await all<{ key: string; value: string }>("SELECT key, value FROM settings");
+  const rows = await all<{ key: string; value: string }>("SELECT key, value FROM settings WHERE user_id = @me");
   const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
   for (const r of rows) {
     if (r.key in DEFAULT_SETTINGS) out[r.key] = JSON.parse(r.value);
@@ -92,7 +92,7 @@ export async function saveSettings(patch: Partial<Settings>) {
     Object.entries(patch)
       .filter(([k, v]) => k in DEFAULT_SETTINGS && v !== undefined)
       .map(([k, v]) => ({
-        sql: "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
+        sql: "INSERT INTO settings (user_id, key, value) VALUES (@me, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",
         args: [k, JSON.stringify(v)],
       })),
   );

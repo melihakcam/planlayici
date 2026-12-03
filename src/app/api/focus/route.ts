@@ -11,7 +11,7 @@ export const GET = route(async (req) => {
   return json(
     await all(
       `SELECT f.*, t.title AS task_title FROM focus_sessions f LEFT JOIN tasks t ON t.id = f.task_id
-       WHERE f.abandoned = 0 AND f.started_at >= ? ORDER BY f.started_at DESC`,
+       WHERE f.user_id = @me AND f.abandoned = 0 AND f.started_at >= ? ORDER BY f.started_at DESC`,
       [since.toISOString()],
     ),
   );
@@ -21,7 +21,7 @@ export const POST = route(async (req) => {
   const b = await body<{ taskId?: string | null; minutes?: number; startedAt?: string; abandoned?: boolean }>(req);
   const minutes = Math.round(Number(b.minutes) || 0);
   if (minutes <= 0) return json({ error: "Süre geçersiz" }, 400);
-  await run("INSERT INTO focus_sessions (id, task_id, started_at, minutes, abandoned) VALUES (?, ?, ?, ?, ?)", [
+  await run("INSERT INTO focus_sessions (id, user_id, task_id, started_at, minutes, abandoned) VALUES (?, @me, ?, ?, ?, ?)", [
     uid(),
     b.taskId || null,
     b.startedAt || nowIso(),

@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 /** Bildirim durumu ve tarayıcının abone olması için açık anahtar */
 export const GET = route(async () => {
-  const subs = await all<{ endpoint: string }>("SELECT endpoint FROM push_subscriptions");
+  const subs = await all<{ endpoint: string }>("SELECT endpoint FROM push_subscriptions WHERE user_id = @me");
   return json({ ready: pushReady(), publicKey: process.env.VAPID_PUBLIC_KEY ?? null, devices: subs.length });
 });
 

@@ -22,6 +22,14 @@ Google Takvim ile **iki yönlü senkronize** çalışan kişisel program uygulam
 
 ---
 
+## Yayına almadan önce: kontrol listesi
+
+- [ ] **Google OAuth uygulamasını "In production" moduna al.** Google Cloud Console → *Google Auth Platform* → **Audience** → **Publish app**. Bunu yapmazsan uygulama "Testing" modunda kalır ve Google Takvim bağlantısı **7 günde bir kopar**. Kişisel kullanımda Google doğrulaması gerekmez; yalnızca "doğrulanmadı" uyarısı görünmeye devam eder.
+- [ ] `SESSION_SECRET` (ya da en az `CRON_SECRET`) tanımlı; giriş çerezleri bununla imzalanır.
+- [ ] `APP_URL`, `DATABASE_URL`, Google anahtarları ve `CRON_SECRET` Vercel ortamında tanımlı.
+- [ ] İlk açılışta **İlk hesabı oluştur** ekranından hesabını aç; mevcut veriler bu hesaba bağlanır. İkinci kişi için **Ayarlar → Hesaplar → Kullanıcı ekle**.
+- [ ] `/api/health` adresini kontrol et (giriş yapmışken ya da `Authorization: Bearer <CRON_SECRET>` ile): veritabanı, Google bağlantısı ve son zamanlayıcı çalışmaları görünür.
+
 ## 1. Kurulum
 
 Gereken: [Node.js 20+](https://nodejs.org)
@@ -82,7 +90,7 @@ Sunucuyu yeniden başlatın: terminalde `Ctrl+C`, ardından `npm run dev`.
 3. Takvim iznini onaylayın. İlk senkron otomatik yapılır.
 
 ### Bilmeniz gerekenler
-- **7 günlük oturum:** OAuth uygulaması "Testing" modundayken Google, bağlantıyı 7 günde bir sonlandırır. Ayarlar'da "yeniden bağlanın" uyarısı görürseniz tekrar bağlanmanız yeterli. Kalıcı çözüm: **Audience → Publish app → In production**. Kişisel kullanımda Google doğrulaması gerekmez, sadece uyarı ekranı görünmeye devam eder.
+- **7 günlük oturum:** OAuth uygulaması "Testing" modundayken Google, bağlantıyı 7 günde bir sonlandırır. Bağlantı koptuğunda uygulamanın üstünde uyarı çıkar ve **Yeniden bağlan** düğmesi tek tıkla yeniden bağlar. Kalıcı çözüm: **Audience → Publish app → In production** (yukarıdaki kontrol listesinin ilk maddesi).
 - **Senkron zamanlaması:** Uygulama açıkken 5 dakikada bir otomatik senkronize olur. Kenar çubuğundaki ↻ simgesi ile elle de senkronize edebilirsiniz.
 - **Birden fazla takvim:** Ayarlar → Takvimler bölümünden hangi Google takvimlerinin senkronize edileceğini seçebilir, yeni etkinliklerin ve akıllı planlamanın hangi takvime yazılacağını belirleyebilirsiniz. Seçili tüm takvimlerdeki etkinlikler planlamada dolu saat sayılır. Salt okunur takvimler (ör. resmi tatiller) görüntülenir ama düzenlenemez. Takvim sayfasının kenar çubuğundan takvimleri geçici olarak gizleyebilirsiniz.
 - **Bağlantıyı kesmek** Google'daki etkinliklere dokunmaz; yalnızca uygulamadaki kopyalarını kaldırır.
@@ -120,7 +128,7 @@ Uygulama internette çalışır; telefondan ve bilgisayardan aynı verilere eri�
    |---|---|
    | `DATABASE_URL` | Supabase bağlantı adresi (Adım 1.3) |
    | `APP_URL` | `https://planlayici-xxxx.vercel.app` (size verilen adres) |
-   | `APP_PASSWORD` | Uygulamaya giriş şifreniz (**önerilir**; boş bırakırsanız adresi bilen herkes girebilir) |
+   | `SESSION_SECRET` | Oturum çerezlerini imzalayan uzun rastgele metin (boşsa `CRON_SECRET` kullanılır). Kullanıcı adı ve şifreler uygulamanın içinde oluşturulur |
    | `APP_TIMEZONE` | `Europe/Istanbul` |
    | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google anahtarları (Bölüm 2) |
    | `CRON_SECRET` | Rastgele uzun bir metin |
@@ -131,7 +139,7 @@ Uygulama internette çalışır; telefondan ve bilgisayardan aynı verilere eri�
    - Authorized redirect URIs: `https://planlayici-xxxx.vercel.app/api/google/callback`
 
 ### Adım 3 — Telefona ekleme
-Adresi telefonda açın, şifreyle girin ve ana ekrana ekleyin:
+Adresi telefonda açın, kullanıcı adı ve şifrenizle girin ve ana ekrana ekleyin:
 - **iPhone (Safari):** Paylaş → **Ana Ekrana Ekle**
 - **Android (Chrome):** ⋮ menüsü → **Ana ekrana ekle**
 

@@ -22,11 +22,11 @@ type GCal = {
 const localId = (g: GCal) => (g.primary ? "primary" : g.id);
 
 export function listCalendars() {
-  return all<CalendarRow>("SELECT * FROM calendars ORDER BY is_primary DESC, summary");
+  return all<CalendarRow>("SELECT * FROM calendars WHERE user_id = @me ORDER BY is_primary DESC, summary");
 }
 
 export function getCalendar(id: string) {
-  return get<CalendarRow>("SELECT * FROM calendars WHERE id = ?", [id]);
+  return get<CalendarRow>("SELECT * FROM calendars WHERE id = ? AND user_id = @me", [id]);
 }
 
 /** Takvim listesi henüz yoksa (Google bağlı değil) yazılabilir kabul edilir. */
@@ -38,10 +38,10 @@ export async function isWritable(id: string) {
 export function calendarStmts(id: string): { sql: string; args?: Args }[] {
   return [
     {
-      sql: "UPDATE tasks SET event_id = NULL WHERE event_id IN (SELECT id FROM events WHERE calendar_id = ? AND google_id IS NOT NULL)",
+      sql: "UPDATE tasks SET event_id = NULL WHERE event_id IN (SELECT id FROM events WHERE calendar_id = ? AND google_id IS NOT NULL AND user_id = @me)",
       args: [id],
     },
-    { sql: "DELETE FROM events WHERE calendar_id = ? AND google_id IS NOT NULL", args: [id] },
+    { sql: "DELETE FROM events WHERE calendar_id = ? AND google_id IS NOT NULL AND user_id = @me", args: [id] },
   ];
 }
 
@@ -65,15 +65,15 @@ export async function syncCalendarList() {
       selected: existing.get(id)?.selected ?? (g.primary || g.selected ? 1 : 0),
     };
     stmts.push({
-      sql: `INSERT INTO calendars (id, summary, color, access_role, is_primary, selected)
-            VALUES (@id, @summary, @color, @access_role, @is_primary, @selected)
+      sql: `INSERT INTO calendars (user_id, id, summary, color, access_role, is_primary, selected)
+            VALUES (@me, @id, @summary, @color, @access_role, @is_primary, @selected)
             ON CONFLICT(user_id, id) DO UPDATE SET summary=@summary, color=@color, access_role=@access_role,
               is_primary=@is_primary`,
       args: data,
     });
   }
   for (const id of existing.keys()) {
-    if (!seen.has(id)) stmts.push(...calendarStmts(id), { sql: "DELETE FROM calendars WHERE id = ?", args: [id] });
+    if (!seen.has(id)) stmts.push(...calendarStmts(id), { sql: "DELETE FROM calendars WHERE id = ? AND user_id = @me", args: [id] });
   }
   await batch(stmts);
 }
@@ -81,7 +81,7 @@ export async function syncCalendarList() {
 /** Senkrona dahil etme / çıkarma. Çıkarılan takvimin yerel kopyaları silinir (Google'da kalır). */
 export async function setCalendarSelected(id: string, selected: boolean) {
   await batch([
-    { sql: "UPDATE calendars SET selected = ? WHERE id = ?", args: [selected ? 1 : 0, id] },
+    { sql: "UPDATE calendars SET selected = ? WHERE id = ? AND user_id = @me", args: [selected ? 1 : 0, id] },
     ...(selected ? [] : calendarStmts(id)),
   ]);
 }
@@ -91,7 +91,7 @@ export async function createLocalCalendar(summary: string, color: string) {
   const id = `local:${crypto.randomUUID().slice(0, 8)}`;
   await batch([
     {
-      sql: "INSERT INTO calendars (id, summary, color, access_role, is_primary, selected) VALUES (?, ?, ?, 'local', 0, 1)",
+      sql: "INSERT INTO calendars (user_id, id, summary, color, access_role, is_primary, selected) VALUES (@me, ?, ?, ?, 'local', 0, 1)",
       args: [id, summary.trim() || "Yeni takvim", color || "#6366f1"],
     },
   ]);
@@ -103,7 +103,7 @@ export async function updateLocalCalendar(id: string, input: { summary?: string;
   if (!isLocalCalendar(id)) throw new Error("Google takvimlerinin adı ve rengi Google Takvim'den değiştirilir");
   await batch([
     {
-      sql: "UPDATE calendars SET summary = COALESCE(?, summary), color = COALESCE(?, color) WHERE id = ?",
+      sql: "UPDATE calendars SET summary = COALESCE(?, summary), color = COALESCE(?, color) WHERE id = ? AND user_id = @me",
       args: [input.summary?.trim() || null, input.color || null, id],
     },
   ]);
@@ -113,8 +113,8 @@ export async function updateLocalCalendar(id: string, input: { summary?: string;
 export async function deleteLocalCalendar(id: string) {
   if (!isLocalCalendar(id)) throw new Error("Google takvimleri buradan silinemez; senkrondan çıkarabilirsin");
   await batch([
-    { sql: "UPDATE tasks SET event_id = NULL WHERE event_id IN (SELECT id FROM events WHERE calendar_id = ?)", args: [id] },
-    { sql: "DELETE FROM events WHERE calendar_id = ?", args: [id] },
-    { sql: "DELETE FROM calendars WHERE id = ?", args: [id] },
+    { sql: "UPDATE tasks SET event_id = NULL WHERE event_id IN (SELECT id FROM events WHERE calendar_id = ? AND user_id = @me)", args: [id] },
+    { sql: "DELETE FROM events WHERE calendar_id = ? AND user_id = @me", args: [id] },
+    { sql: "DELETE FROM calendars WHERE id = ? AND user_id = @me", args: [id] },
   ]);
 }

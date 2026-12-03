@@ -19,10 +19,10 @@ export async function getProgress(): Promise<Progress> {
   const today = ymd(new Date());
   const dayStart = new Date(`${today}T00:00:00`).toISOString();
   const [tops, done, focus, plan, settings] = await Promise.all([
-    all<{ status: string }>("SELECT status FROM tasks WHERE top_date = ? AND parent_id IS NULL", [today]),
-    all<{ completed_at: string }>("SELECT completed_at FROM tasks WHERE status = 'done' AND completed_at >= ?", [dayStart]),
-    all<{ minutes: number }>("SELECT minutes FROM focus_sessions WHERE abandoned = 0 AND started_at >= ?", [dayStart]),
-    get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE date = ?", [today]),
+    all<{ status: string }>("SELECT status FROM tasks WHERE user_id = @me AND top_date = ? AND parent_id IS NULL", [today]),
+    all<{ completed_at: string }>("SELECT completed_at FROM tasks WHERE user_id = @me AND status = 'done' AND completed_at >= ?", [dayStart]),
+    all<{ minutes: number }>("SELECT minutes FROM focus_sessions WHERE user_id = @me AND abandoned = 0 AND started_at >= ?", [dayStart]),
+    get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE user_id = @me AND date = ?", [today]),
     getSettings(),
   ]);
   const focusMinutes = focus.reduce((a, f) => a + f.minutes, 0);

@@ -20,11 +20,11 @@ function streakOf(h: HabitRow, logs: Record<string, number>) {
 
 export async function listHabits(includeArchived = false): Promise<Habit[]> {
   const rows = await all<HabitRow>(
-    `SELECT * FROM habits ${includeArchived ? "" : "WHERE archived = 0"} ORDER BY created_at`,
+    `SELECT * FROM habits WHERE user_id = @me ${includeArchived ? "" : "AND archived = 0"} ORDER BY created_at`,
   );
   const since = ymd(addDays(new Date(), -400));
   const logs = await all<{ habit_id: string; date: string; count: number }>(
-    "SELECT habit_id, date, count FROM habit_logs WHERE date >= ?",
+    "SELECT habit_id, date, count FROM habit_logs WHERE date >= ? AND habit_id IN (SELECT id FROM habits WHERE user_id = @me)",
     [since],
   );
   const byHabit = new Map<string, Record<string, number>>();
@@ -53,8 +53,8 @@ function reminder(h: Partial<HabitRow>) {
 export async function createHabit(input: Partial<HabitRow>) {
   const id = uid();
   await run(
-    `INSERT INTO habits (id, name, icon, color, days, target, remind_every, remind_start, remind_end, created_at)
-     VALUES (@id, @name, @icon, @color, @days, @target, @remind_every, @remind_start, @remind_end, @created_at)`,
+    `INSERT INTO habits (id, user_id, name, icon, color, days, target, remind_every, remind_start, remind_end, created_at)
+     VALUES (@id, @me, @name, @icon, @color, @days, @target, @remind_every, @remind_start, @remind_end, @created_at)`,
     {
       id,
       name: input.name?.trim() || "Yeni alışkanlık",
@@ -70,7 +70,7 @@ export async function createHabit(input: Partial<HabitRow>) {
 }
 
 export async function updateHabit(id: string, input: Partial<HabitRow>) {
-  const cur = await get<HabitRow>("SELECT * FROM habits WHERE id = ?", [id]);
+  const cur = await get<HabitRow>("SELECT * FROM habits WHERE id = ? AND user_id = @me", [id]);
   if (!cur) throw new Error("Alışkanlık bulunamadı");
   const n = { ...cur, ...input };
   await run(
@@ -89,14 +89,16 @@ export async function updateHabit(id: string, input: Partial<HabitRow>) {
 }
 
 export async function deleteHabit(id: string) {
+  if (!(await get("SELECT 1 FROM habits WHERE id = ? AND user_id = @me", [id]))) return;
   await batch([
     { sql: "DELETE FROM habit_logs WHERE habit_id = ?", args: [id] },
-    { sql: "DELETE FROM habits WHERE id = ?", args: [id] },
+    { sql: "DELETE FROM habits WHERE id = ? AND user_id = @me", args: [id] },
   ]);
 }
 
 /** Bir günün sayacını ayarlar (count) veya artırır (delta). */
 export async function logHabit(id: string, date: string, opts: { count?: number; delta?: number }) {
+  if (!(await get("SELECT 1 FROM habits WHERE id = ? AND user_id = @me", [id]))) throw new Error("Alışkanlık bulunamadı");
   const cur =
     (await get<{ count: number }>("SELECT count FROM habit_logs WHERE habit_id = ? AND date = ?", [id, date]))?.count ?? 0;
   const next = Math.max(0, opts.count ?? cur + (opts.delta ?? 1));

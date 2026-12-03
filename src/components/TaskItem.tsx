@@ -11,12 +11,15 @@ export default function TaskItem({
   onToggle,
   onClick,
   subCount,
+  assigneeLabel,
 }: {
   task: Task;
   project?: Project;
   onToggle: () => void | Promise<void>;
   onClick?: () => void;
   subCount?: { done: number; total: number };
+  /** Ortak projelerde işin kime ait olduğu ("Esma", "İkimiz"…) */
+  assigneeLabel?: string;
 }) {
   const done = task.status === "done";
   const today = ymd(new Date());
@@ -85,6 +88,11 @@ export default function TaskItem({
           {subCount && subCount.total > 0 && (
             <span>
               {subCount.done}/{subCount.total} alt görev
+            </span>
+          )}
+          {assigneeLabel && (
+            <span className="chip bg-violet-500/15 text-violet-700 dark:text-violet-300" title="Kimin işi">
+              {assigneeLabel}
             </span>
           )}
           {project && (

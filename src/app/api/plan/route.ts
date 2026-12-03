@@ -17,10 +17,10 @@ export const GET = route(async (req) => {
   // ?status=1 → ana sayfa için hızlı durum: bugün plan yapıldı mı, kaçırılan blok var mı
   if (new URL(req.url).searchParams.get("status")) {
     const [plan, missed] = await Promise.all([
-      get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE date = ?", [today]),
+      get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE user_id = @me AND date = ?", [today]),
       get<{ n: number }>(
         `SELECT COUNT(*) AS n FROM events e JOIN tasks t ON t.id = e.task_id
-         WHERE e.deleted = 0 AND t.status = 'todo' AND e.end_ms < ? AND e.end_ms > ?`,
+         WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND e.end_ms < ? AND e.end_ms > ?`,
         [Date.now(), Date.now() - 7 * 864e5],
       ),
     ]);
@@ -33,7 +33,7 @@ export const GET = route(async (req) => {
     listEvents(dayStart.getTime(), addDays(dayStart, 1).getTime()),
     freeSlots(Date.now(), 1),
     suggestTasks(20),
-    get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE date = ?", [today]),
+    get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE user_id = @me AND date = ?", [today]),
     getSettings(),
   ]);
   const todo = tasks.filter((t) => t.status === "todo" && !t.parent_id);
@@ -72,13 +72,13 @@ export const POST = route(async (req) => {
   const top = new Set((b.topIds ?? []).slice(0, 3));
   await batch([
     // Bugünkü önceki "en önemli" işaretlerini temizle
-    { sql: "UPDATE tasks SET top_date = NULL WHERE top_date = ?", args: [today] },
+    { sql: "UPDATE tasks SET top_date = NULL WHERE top_date = ? AND user_id = @me", args: [today] },
     ...ids.map((id) => ({
-      sql: "UPDATE tasks SET planned_date = ?, top_date = ? WHERE id = ?",
+      sql: "UPDATE tasks SET planned_date = ?, top_date = ? WHERE id = ? AND (user_id = @me OR project_id IN (SELECT id FROM projects WHERE shared = 1))",
       args: [today, top.has(id) ? today : null, id],
     })),
     {
-      sql: `INSERT INTO daily_plans (date, planned_at) VALUES (?, ?)
+      sql: `INSERT INTO daily_plans (user_id, date, planned_at) VALUES (@me, ?, ?)
             ON CONFLICT (user_id, date) DO UPDATE SET planned_at = excluded.planned_at`,
       args: [today, nowIso()],
     },
@@ -89,7 +89,7 @@ export const POST = route(async (req) => {
   if (ids.length) {
     const blocks = await all<{ id: string; task_id: string; start_ms: number; chunk_min: number | null }>(
       `SELECT e.id, e.task_id, e.start_ms, t.chunk_min FROM events e JOIN tasks t ON t.id = e.task_id
-       WHERE e.deleted = 0 AND e.start_ms >= ? AND t.id IN (${ids.map(() => "?").join(",")}) ORDER BY e.start_ms`,
+       WHERE e.user_id = @me AND e.deleted = 0 AND e.start_ms >= ? AND t.id IN (${ids.map(() => "?").join(",")}) ORDER BY e.start_ms`,
       [dayStart, ...ids],
     );
     for (const id of ids) {
@@ -105,7 +105,7 @@ export const POST = route(async (req) => {
   const result = ids.length ? await autoPlan({ taskIds: ids, days: 1 }) : { planned: [], unplanned: [] };
   const scheduledToday = await all<{ id: string }>(
     `SELECT DISTINCT t.id FROM tasks t JOIN events e ON e.task_id = t.id
-     WHERE e.deleted = 0 AND e.start_ms >= ? AND e.start_ms < ?`,
+     WHERE e.user_id = @me AND e.deleted = 0 AND e.start_ms >= ? AND e.start_ms < ?`,
     [dayStart, dayEnd],
   );
   return json({ ...result, scheduledToday: scheduledToday.length });

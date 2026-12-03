@@ -13,6 +13,7 @@ import {
   FolderKanban,
   GraduationCap,
   LayoutDashboard,
+  LogOut,
   Moon,
   MoreHorizontal,
   Plus,
@@ -27,6 +28,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, useApi } from "@/lib/client";
 import type { EventRow, ProjectStats } from "@/lib/types";
+import type { User } from "@/lib/users";
 import Modal from "./Modal";
 import QuickAdd from "./QuickAdd";
 import { emitChanged, toast, type ToastKind } from "./toast";
@@ -59,7 +61,13 @@ const NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_NAV];
 /** Mobil alt menü: en sık kullanılanlar (≤ 5 öğe kuralı: 4 + Daha) */
 const MOBILE_MAIN = ["/", "/planla", "/gorevler", "/projeler"];
 
-type GoogleStatus = { connected: boolean; email: string | null; lastSync: string | null; lastError: string | null };
+type GoogleStatus = {
+  connected: boolean;
+  needsReconnect?: boolean;
+  email: string | null;
+  lastSync: string | null;
+  lastError: string | null;
+};
 
 const SYNC_EVERY_MS = 5 * 60_000;
 
@@ -77,6 +85,13 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<{ id: number; message: string; kind: ToastKind }[]>([]);
   const notified = useRef(new Set<string>());
   const [moreOpen, setMoreOpen] = useState(false);
+  const who = useApi<{ me: string; users: User[] }>("/api/kullanicilar");
+  const meName = who.data?.users.find((u) => u.id === who.data?.me)?.display_name;
+
+  const logout = async () => {
+    await fetch("/api/giris", { method: "DELETE" }).catch(() => {});
+    window.location.href = "/giris";
+  };
 
   useEffect(() => setMoreOpen(false), [path]);
 
@@ -271,6 +286,10 @@ function Shell({ children }: { children: React.ReactNode }) {
             {dark ? <Sun size={16} /> : <Moon size={16} />}
             {dark ? "Açık tema" : "Koyu tema"}
           </button>
+          <button onClick={logout} className="btn-ghost w-full justify-start border-0 font-medium" title="Çıkış yap">
+            <LogOut size={16} />
+            <span className="min-w-0 flex-1 truncate text-left">Çıkış{meName ? ` · ${meName}` : ""}</span>
+          </button>
         </div>
       </aside>
 
@@ -294,6 +313,15 @@ function Shell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         </div>
+        {status?.needsReconnect && (
+          <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200">
+            <AlertCircle size={18} className="shrink-0" />
+            <span className="min-w-0 flex-1">Google Takvim bağlantısı koptu; etkinlikler senkronlanmıyor.</span>
+            <a href="/api/google/connect" className="btn-primary">
+              Yeniden bağlan
+            </a>
+          </div>
+        )}
         <div key={path} className="page-enter">{children}</div>
       </main>
 
@@ -311,6 +339,10 @@ function Shell({ children }: { children: React.ReactNode }) {
                 {label}
               </Link>
             ))}
+            <button onClick={logout} className="muted flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl py-3 text-xs font-medium">
+              <LogOut size={20} />
+              Çıkış
+            </button>
           </div>
         </div>
       )}
@@ -398,6 +430,13 @@ function CaptureModal({ open, onClose }: { open: boolean; onClose: () => void })
 
 function GoogleBadge({ status, syncing, onSync }: { status: GoogleStatus | null; syncing: boolean; onSync: () => void }) {
   if (!status) return null;
+  if (!status.connected && status.needsReconnect)
+    return (
+      <a href="/api/google/connect" className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-amber-700 hover:bg-black/5 dark:text-amber-300">
+        <span className="h-2 w-2 rounded-full bg-amber-500" />
+        Google bağlantısı koptu · Yeniden bağlan
+      </a>
+    );
   if (!status.connected)
     return (
       <Link href="/ayarlar" className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs muted hover:bg-black/5">

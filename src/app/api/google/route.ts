@@ -9,10 +9,12 @@ export const maxDuration = 60;
 /** Bağlantı durumu */
 export const GET = route(async () => {
   const row = await getAccountRow();
-  const pending = (await get<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE dirty = 1 AND calendar_id NOT LIKE 'local:%'"))!.n;
+  const pending = (await get<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE dirty = 1 AND calendar_id NOT LIKE 'local:%' AND user_id = @me"))!.n;
   return json({
     configured: googleConfigured(),
     connected: Boolean(row?.refresh_token),
+    /** Bağlantı koptu: tek tıkla /api/google/connect ile yeniden bağlanılır */
+    needsReconnect: Boolean(row?.needs_reconnect),
     redirectUri: redirectUri(),
     email: row?.email ?? null,
     name: row?.name ?? null,

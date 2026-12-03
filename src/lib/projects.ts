@@ -1,4 +1,5 @@
-import { addDays, all, batch, get, nowIso, run, uid } from "./db";
+import { addDays, all, batch, get, me, nowIso, run, uid } from "./db";
+import { VISIBLE } from "./tasks";
 import { getSettings } from "./settings";
 import type { Area, Project, ProjectStats } from "./types";
 
@@ -18,19 +19,19 @@ export async function listProjectStats(ref = new Date()): Promise<ProjectStats[]
   const { start, end } = await weekRange(ref);
   const now = Date.now();
   const [projects, counts, blocks, focus] = await Promise.all([
-    all<Project>("SELECT * FROM projects ORDER BY status, created_at"),
+    all<Project>("SELECT * FROM projects p WHERE p.user_id = @me OR p.shared = 1 ORDER BY status, created_at"),
     all<{ project_id: string; status: string; n: number; next_due: string | null }>(
-      `SELECT project_id, status, COUNT(*) AS n, MIN(due) AS next_due FROM tasks
-       WHERE project_id IS NOT NULL AND parent_id IS NULL GROUP BY project_id, status`,
+      `SELECT project_id, status, COUNT(*) AS n, MIN(due) AS next_due FROM tasks t
+       WHERE project_id IS NOT NULL AND parent_id IS NULL AND ${VISIBLE} GROUP BY project_id, status`,
     ),
     all<{ project_id: string; start_ms: number; end_ms: number }>(
       `SELECT t.project_id, e.start_ms, e.end_ms FROM events e JOIN tasks t ON t.id = e.task_id
-       WHERE e.deleted = 0 AND t.project_id IS NOT NULL AND e.start_ms < ? AND e.end_ms > ?`,
+       WHERE e.deleted = 0 AND e.user_id = @me AND t.project_id IS NOT NULL AND e.start_ms < ? AND e.end_ms > ?`,
       [end.getTime(), start.getTime()],
     ),
     all<{ project_id: string; minutes: number }>(
       `SELECT t.project_id, f.minutes FROM focus_sessions f JOIN tasks t ON t.id = f.task_id
-       WHERE t.project_id IS NOT NULL AND f.abandoned = 0 AND f.started_at >= ? AND f.started_at < ?`,
+       WHERE f.user_id = @me AND t.project_id IS NOT NULL AND f.abandoned = 0 AND f.started_at >= ? AND f.started_at < ?`,
       [start.toISOString(), end.toISOString()],
     ),
   ]);
@@ -61,13 +62,14 @@ export async function listProjectStats(ref = new Date()): Promise<ProjectStats[]
   });
 }
 
-export type ProjectInput = Partial<Pick<Project, "name" | "color" | "area" | "status" | "deadline" | "weekly_hours" | "notes">>;
+export type ProjectInput = Partial<Pick<Project, "name" | "color" | "area" | "status" | "deadline" | "weekly_hours" | "notes" | "shared">>;
 
 function clean(input: ProjectInput) {
   return {
     area: AREA_KEYS.includes(input.area as Area) ? input.area : undefined,
     status: ["active", "paused", "done", "red", "fikir"].includes(input.status ?? "") ? input.status : undefined,
     weekly_hours: input.weekly_hours !== undefined ? Math.max(0, Math.min(80, Number(input.weekly_hours) || 0)) : undefined,
+    shared: input.shared !== undefined ? (Number(input.shared) ? 1 : 0) : undefined,
   };
 }
 
@@ -75,10 +77,11 @@ export async function createProject(input: ProjectInput) {
   const id = uid();
   const c = clean(input);
   await run(
-    `INSERT INTO projects (id, name, color, area, status, deadline, weekly_hours, notes, created_at)
-     VALUES (@id, @name, @color, @area, @status, @deadline, @weekly_hours, @notes, @created_at)`,
+    `INSERT INTO projects (id, user_id, name, color, area, status, deadline, weekly_hours, notes, shared, created_at)
+     VALUES (@id, @me, @name, @color, @area, @status, @deadline, @weekly_hours, @notes, @shared, @created_at)`,
     {
       id,
+      shared: c.shared ?? 0,
       name: input.name?.trim() || "Yeni proje",
       color: input.color || "#6366f1",
       area: c.area ?? "kisisel",
@@ -89,18 +92,25 @@ export async function createProject(input: ProjectInput) {
       created_at: nowIso(),
     },
   );
-  return get<Project>("SELECT * FROM projects WHERE id = ?", [id]);
+  return getProject(id);
 }
 
+export const getProject = (id: string) =>
+  get<Project>("SELECT * FROM projects WHERE id = ? AND (user_id = @me OR shared = 1)", [id]);
+
 export async function updateProject(id: string, input: ProjectInput) {
-  const cur = await get<Project>("SELECT * FROM projects WHERE id = ?", [id]);
+  const cur = await getProject(id);
   if (!cur) throw new Error("Proje bulunamadı");
   const c = clean(input);
+  const mine = cur.user_id === me();
+  // Ortak yapma/bırakma yalnızca projenin sahibinde.
+  const shared = mine ? (c.shared ?? cur.shared) : cur.shared;
   await run(
     `UPDATE projects SET name=@name, color=@color, area=@area, status=@status, deadline=@deadline,
-       weekly_hours=@weekly_hours, notes=@notes WHERE id=@id`,
+       weekly_hours=@weekly_hours, notes=@notes, shared=@shared WHERE id=@id`,
     {
       id,
+      shared,
       name: input.name?.trim() || cur.name,
       color: input.color || cur.color,
       area: c.area ?? cur.area,
@@ -110,12 +120,17 @@ export async function updateProject(id: string, input: ProjectInput) {
       notes: input.notes ?? cur.notes,
     },
   );
-  return get<Project>("SELECT * FROM projects WHERE id = ?", [id]);
+  // Ortaklıktan çıkarılan projede başkasına ait işler artık görünmez; projeden ayrılır.
+  if (cur.shared && !shared) await run("UPDATE tasks SET project_id = NULL WHERE project_id = ? AND user_id <> @me", [id]);
+  return getProject(id);
 }
 
 export async function deleteProject(id: string) {
+  // Yalnızca sahibi silebilir.
+  if (!(await get("SELECT 1 FROM projects WHERE id = ? AND user_id = @me", [id]))) throw new Error("Proje bulunamadı");
   await batch([
     { sql: "UPDATE tasks SET project_id = NULL WHERE project_id = ?", args: [id] },
-    { sql: "DELETE FROM projects WHERE id = ?", args: [id] },
+    { sql: "DELETE FROM week_projects WHERE project_id = ?", args: [id] },
+    { sql: "DELETE FROM projects WHERE id = ? AND user_id = @me", args: [id] },
   ]);
 }

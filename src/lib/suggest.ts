@@ -1,4 +1,4 @@
-import { addDays, ymd } from "./db";
+import { addDays, me, ymd } from "./db";
 import { listProjectStats } from "./projects";
 import { listTasks } from "./tasks";
 import { PRIORITY_LABEL, type Suggestion } from "./types";
@@ -16,9 +16,12 @@ export async function suggestTasks(limit = 15): Promise<Suggestion[]> {
   const byId = new Map(projects.map((p) => [p.id, p]));
 
   const parents = new Set(tasks.filter((t) => t.parent_id && t.status === "todo").map((t) => t.parent_id));
+  const self = me();
   const candidates = tasks.filter(
     (t) =>
       t.status === "todo" &&
+      // Ortak projede başkasına atanmış işler bu kullanıcının önerilerine girmez.
+      (t.assignee === self || t.assignee === "ikimiz" || (!t.assignee && t.user_id === self)) &&
       !parents.has(t.id) &&
       // Bugünden sonraki bir güne zaten ayrılmış işler önerilmez.
       !(t.event_start && ymd(new Date(t.event_start)) > today) &&
