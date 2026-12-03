@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import BlockOutcome, { type OutcomeKey } from "@/components/BlockOutcome";
 import CapacityCard from "@/components/CapacityCard";
+import CoachCard from "@/components/CoachCard";
+import GunSonu from "@/components/GunSonu";
 import EventModal, { type EventDraft } from "@/components/EventModal";
 import GuneBasla from "@/components/GuneBasla";
 import PostponedCard from "@/components/PostponedCard";
@@ -106,6 +108,8 @@ export default function TodayPage() {
 
       <CapacityCard offset={0} />
 
+      <CoachCard max={2} compact />
+
       <div className="grid gap-6 lg:grid-cols-5">
         <section className="card lift lg:col-span-3">
           <div className="mb-3 flex items-center justify-between">
@@ -173,6 +177,7 @@ export default function TodayPage() {
         <div className="space-y-6 lg:col-span-2">
           <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
           <PostponedCard />
+          <GunSonu />
 
           <section className="card lift">
             <h2 className="mb-3 font-semibold">Bugünkü görevler</h2>
