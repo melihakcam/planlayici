@@ -2,6 +2,8 @@
 
 import { Flame } from "lucide-react";
 import { useState } from "react";
+import AnalizPanel from "@/components/AnalizPanel";
+import CoachCard from "@/components/CoachCard";
 import { fmtDate, fmtMinutes, useApi } from "@/lib/client";
 
 type Day = { date: string; tasks: number; focus: number; eventHours: number; habits: number; habitsPlanned: number };
@@ -48,6 +50,9 @@ export default function StatsPage() {
               sub={data.totals.overdue ? `⚠ ${data.totals.overdue} gecikmiş` : "gecikmiş yok"}
             />
           </section>
+
+          <CoachCard />
+          <AnalizPanel days={days} />
 
           <div className="grid gap-6 lg:grid-cols-2">
             <BarChart title="Günlük tamamlanan görev" days={data.days} value={(d) => d.tasks} format={(v) => `${v} görev`} />

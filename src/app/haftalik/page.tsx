@@ -2,6 +2,8 @@
 
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
 import AreaIcon from "@/components/AreaIcon";
+import CoachCard from "@/components/CoachCard";
+import HaftaOzet from "@/components/HaftaOzet";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { emitChanged, toast } from "@/components/toast";
@@ -122,6 +124,9 @@ export default function WeekPage() {
               ))}
             </div>
           </section>
+
+          {offset === 0 && <CoachCard />}
+          <HaftaOzet offset={offset} />
 
           {w.projects.length > 0 && (
             <section className="card space-y-3">

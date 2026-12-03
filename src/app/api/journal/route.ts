@@ -9,7 +9,7 @@ export const GET = route(async (req) => {
     return json((await get("SELECT * FROM journal WHERE user_id = @me AND date = ?", [date])) ?? { date, content: "", mood: null });
   }
   return json(
-    await all("SELECT date, mood, substr(content, 1, 140) AS content FROM journal WHERE user_id = @me AND date NOT LIKE 'hafta-%' ORDER BY date DESC LIMIT 60"),
+    await all("SELECT date, mood, substr(content, 1, 140) AS content FROM journal WHERE user_id = @me AND date NOT LIKE 'hafta-%' AND date NOT LIKE 'kapanis-%' ORDER BY date DESC LIMIT 60"),
   );
 });
 

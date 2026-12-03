@@ -45,11 +45,11 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 - [x] 2 dakikalık sabah planı: dünden kalanlar → öneriler → onayla
 
 ## Faz 4: Gün ve hafta analizi
-- [ ] Gün sonu kapanışı (2 dk): biten / devreden / bırakılan, tek satır not
-- [ ] Planlanan / gerçekleşen grafiği; tahmin sapması
-- [ ] Enerji-odak ısı haritası (saat × gün)
-- [ ] Kural tabanlı koç cümleleri ("X'i 3 kez erteledin, küçültmek ister misin?")
-- [ ] Haftalık özet: proje başına saat, hedefin gerisinde kalanlar, sürekli kayan işler
+- [x] Gün sonu kapanışı (2 dk): biten / devreden / bırakılan, tek satır not
+- [x] Planlanan / gerçekleşen grafiği; tahmin sapması
+- [x] Enerji-odak ısı haritası (saat × gün)
+- [x] Kural tabanlı koç cümleleri ("X'i 3 kez erteledin, küçültmek ister misin?")
+- [x] Haftalık özet: proje başına saat, hedefin gerisinde kalanlar, sürekli kayan işler
 
 ---
 
