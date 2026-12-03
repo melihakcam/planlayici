@@ -46,14 +46,20 @@ export async function calibrationHistory(): Promise<HistoryRecord[]> {
   ];
 }
 
-export async function energyRecords(): Promise<EnergyRecord[]> {
+/** Verim profili için varsayılan geriye bakış (gün). */
+export const ENERGY_LOOKBACK_DAYS = 90;
+
+/** `fromMs`'ten sonraki blok sonuçları ve odak oturumları (varsayılan: son 90 gün); süzme sorguda yapılır. */
+export async function energyRecords(fromMs: number = Date.now() - ENERGY_LOOKBACK_DAYS * 864e5): Promise<EnergyRecord[]> {
   const [blocks, focus] = await Promise.all([
     all<{ start_ms: number; planned_min: number; actual_min: number; outcome: EnergyRecord["outcome"]; energy: EnergyRecord["energy"]; task_id: string | null }>(
-      "SELECT start_ms, planned_min, actual_min, outcome, energy, task_id FROM block_outcomes WHERE user_id = @me",
+      "SELECT start_ms, planned_min, actual_min, outcome, energy, task_id FROM block_outcomes WHERE user_id = @me AND start_ms >= ?",
+      [fromMs],
     ),
     all<{ started_at: string; minutes: number; task_id: string | null; energy: EnergyRecord["energy"] }>(
       `SELECT f.started_at, f.minutes, f.task_id, t.energy FROM focus_sessions f LEFT JOIN tasks t ON t.id = f.task_id
-       WHERE f.user_id = @me AND f.abandoned = 0`,
+       WHERE f.user_id = @me AND f.abandoned = 0 AND f.started_at >= ?`,
+      [new Date(fromMs).toISOString()],
     ),
   ]);
   const out: EnergyRecord[] = blocks.map((b) => ({
@@ -73,8 +79,14 @@ export async function energyRecords(): Promise<EnergyRecord[]> {
   return out;
 }
 
-export async function getInsight(): Promise<Insight> {
-  const [history, records, s, state] = await Promise.all([calibrationHistory(), energyRecords(), getSettings(), getDayState(Date.now())]);
+/** `preloaded` verilirse verim kayıtları yeniden çekilmez (aynı istekte bir kez okunur). */
+export async function getInsight(preloaded?: EnergyRecord[]): Promise<Insight> {
+  const [history, records, s, state] = await Promise.all([
+    calibrationHistory(),
+    preloaded ?? energyRecords(),
+    getSettings(),
+    getDayState(Date.now()),
+  ]);
   const dayStartHour = state ? new Date(state.startMs).getHours() : Number(s.workStart.split(":")[0]) || 8;
   const tz = tzOffsetMin();
   const profile = energyProfile(records, { tzOffsetMin: tz, dayStartHour });

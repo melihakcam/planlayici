@@ -2,7 +2,7 @@
 
 import { Moon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, useApi, ymd } from "@/lib/client";
+import { api, useApi } from "@/lib/client";
 import { onChanged } from "./toast";
 import TaskActions from "./TaskActions";
 
@@ -19,9 +19,8 @@ type Closing = {
  * Gün bitirildiyse ya da akşam 18'den sonra görünür.
  */
 export default function GunSonu() {
-  const date = ymd(new Date());
   const state = useApi<{ state: { endMs: number | null } | null }>("/api/gun");
-  const c = useApi<Closing>(`/api/gun-sonu?date=${date}`);
+  const c = useApi<Closing>("/api/gun-sonu");
   const [note, setNote] = useState("");
   const [saved, setSaved] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -39,7 +38,7 @@ export default function GunSonu() {
     setSaved(false);
     clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
-      await api("/api/gun-sonu", { method: "PUT", body: { date, note: v } });
+      await api("/api/gun-sonu", { method: "PUT", body: { date: c.data?.date, note: v } });
       setSaved(true);
     }, 700);
   };

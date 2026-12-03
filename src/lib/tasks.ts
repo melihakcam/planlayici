@@ -132,6 +132,23 @@ export async function listTasks(): Promise<Task[]> {
   );
 }
 
+/** Yalnızca açık (yapılacak) ana görevler; bitmişleri çekmez. */
+export async function listOpenTasks(): Promise<Task[]> {
+  return withDays(
+    await all<Task>(`${SELECT} WHERE ${VISIBLE} AND t.status = 'todo' AND t.parent_id IS NULL ORDER BY t.due, t.priority, t.created_at`),
+  );
+}
+
+/** [fromIso, toIso) aralığında biten ana görevler. */
+export async function listDoneBetween(fromIso: string, toIso: string): Promise<Task[]> {
+  return withDays(
+    await all<Task>(
+      `${SELECT} WHERE ${VISIBLE} AND t.status = 'done' AND t.parent_id IS NULL AND t.completed_at >= ? AND t.completed_at < ? ORDER BY t.completed_at`,
+      [fromIso, toIso],
+    ),
+  );
+}
+
 export async function getTask(id: string) {
   return withDays(await all<Task>(`${SELECT} WHERE t.id = ? AND ${VISIBLE}`, [id]))[0];
 }

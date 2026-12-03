@@ -1,4 +1,4 @@
-import { addDays, all, get, nowIso, run, ymd } from "./db";
+import { addDays, all, get, nowIso, parseYmd, run } from "./db";
 import {
   coachSentences,
   completionRate,
@@ -10,10 +10,10 @@ import {
   type AnalysisRecord,
   type CoachSentence,
 } from "./engine";
-import { dayStatesBetween } from "./gun";
-import { energyRecords, getInsight, tzOffsetMin } from "./insight";
+import { dayBounds, dayStatesBetween } from "./gun";
+import { ENERGY_LOOKBACK_DAYS, energyRecords, getInsight, tzOffsetMin } from "./insight";
 import { listProjectStats, weekRange } from "./projects";
-import { listTasks } from "./tasks";
+import { listDoneBetween, listOpenTasks } from "./tasks";
 import { AREAS } from "./types";
 import { listUsers } from "./users";
 
@@ -64,21 +64,20 @@ export async function analysisRecords(fromMs: number): Promise<AnalysisRecord[]>
   return out;
 }
 
-const dayStartMs = (n: number) => {
-  const d = addDays(new Date(), n);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-};
+/** Öznel günün başından n gün önce/sonra (gece yarısı, ms). */
+const dayStartMs = async (n: number) => addDays(parseYmd((await dayBounds(Date.now())).date), n).getTime();
 
 /** İstatistik sayfası: planlanan/gerçekleşen, sapma, ısı haritası. */
 export async function getAnalysis(days: number, mode: "saat" | "gun") {
-  const from = dayStartMs(-(days - 1));
+  const from = await dayStartMs(-(days - 1));
   const tz = tzOffsetMin();
-  const [recs, energy, states, insight] = await Promise.all([
+  // Verim kayıtları istek başına bir kez çekilir; profil için en az varsayılan geriye bakış kadar.
+  const energyFrom = Math.min(from, Date.now() - ENERGY_LOOKBACK_DAYS * 864e5);
+  const energy = await energyRecords(energyFrom);
+  const [recs, states, insight] = await Promise.all([
     analysisRecords(from),
-    energyRecords(),
     dayStatesBetween(from - 2 * 864e5, Date.now() + 864e5),
-    getInsight(),
+    getInsight(energy),
   ]);
   const today = dayKey(Date.now(), tz);
   const perDay = plannedVsActual(recs, today, days, tz);
@@ -108,8 +107,8 @@ export async function getAnalysis(days: number, mode: "saat" | "gun") {
 export async function getCoach(): Promise<{ sentences: CoachSentence[]; answered: number }> {
   const { start, end } = await weekRange(new Date());
   const [recs, tasks, projects, insight] = await Promise.all([
-    analysisRecords(dayStartMs(-28)),
-    listTasks(),
+    analysisRecords(await dayStartMs(-28)),
+    listOpenTasks(),
     listProjectStats(start),
     getInsight(),
   ]);
@@ -122,7 +121,7 @@ export async function getCoach(): Promise<{ sentences: CoachSentence[]; answered
   const deepDone = deepBlocks.reduce((a, r) => a + (r.outcome === "done" ? r.plannedMin : r.outcome === "partial" ? r.actualMin : 0), 0);
   const best = insight.best[0];
   const sentences = coachSentences({
-    postponed: tasks.filter((t) => t.status === "todo" && !t.parent_id && (t.postponed ?? 0) >= 3).map((t) => ({ id: t.id, title: t.title, postponed: t.postponed })),
+    postponed: tasks.filter((t) => (t.postponed ?? 0) >= 3).map((t) => ({ id: t.id, title: t.title, postponed: t.postponed })),
     areaDeviation: estimateDeviation(recs, "area"),
     areaLabels: AREA_LABELS,
     energySamples: recs.length,
@@ -148,7 +147,7 @@ export async function weeklySummary(offset: number) {
   const { start, end } = await weekRange(addDays(new Date(), offset * 7));
   const [projects, tasks, users, sharedDone, sharedOpen] = await Promise.all([
     listProjectStats(start),
-    listTasks(),
+    listOpenTasks(),
     listUsers(),
     all<{ id: string; title: string; who: string; project: string }>(
       `SELECT t.id, t.title, COALESCE(t.assignee, t.user_id) AS who, p.name AS project
@@ -178,7 +177,7 @@ export async function weeklySummary(offset: number) {
     projects: active.filter((p) => p.weekly_hours > 0 || p.week_done_h > 0).map((p) => ({ id: p.id, name: p.name, color: p.color, doneH: p.week_done_h, plannedH: p.week_planned_h, goalH: p.weekly_hours })),
     behind: behindGoal(active),
     slipping: tasks
-      .filter((t) => t.status === "todo" && !t.parent_id && (t.postponed ?? 0) >= 3)
+      .filter((t) => (t.postponed ?? 0) >= 3)
       .map((t) => ({ id: t.id, title: t.title, postponed: t.postponed }))
       .sort((a, b) => b.postponed - a.postponed)
       .slice(0, 6),
@@ -190,20 +189,24 @@ export async function weeklySummary(offset: number) {
 // ---- Gün sonu kapanışı ----
 const noteKey = (date: string) => `kapanis-${date}`;
 
+/** Tarih verilmezse öznel gün (gece yarısından sonra uyanıkken dünün günü). */
+export async function closingDate(date?: string | null): Promise<string> {
+  return date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : (await dayBounds(Date.now())).date;
+}
+
 export async function closingFor(date: string) {
-  const tasks = await listTasks();
-  const note = await get<{ content: string }>("SELECT content FROM journal WHERE user_id = @me AND date = ?", [noteKey(date)]);
-  const done = tasks.filter((t) => t.status === "done" && !t.parent_id && t.completed_at && ymd(new Date(t.completed_at)) === date);
-  const carried = tasks.filter(
-    (t) =>
-      t.status === "todo" &&
-      !t.parent_id &&
-      (t.planned_date === date || t.top_date === date || (t.event_start && ymd(new Date(t.event_start)) === date)),
-  );
-  const outcomes = await all<{ outcome: string }>("SELECT outcome FROM block_outcomes WHERE user_id = @me AND start_ms >= ? AND start_ms < ?", [
-    new Date(`${date}T00:00:00`).getTime(),
-    new Date(`${date}T00:00:00`).getTime() + 864e5,
+  const b = await dayBounds(Date.now());
+  const startMs = parseYmd(date).getTime();
+  const endMs = date === b.date ? b.endMs : addDays(parseYmd(date), 1).getTime();
+  const [open, done, note, outcomes] = await Promise.all([
+    listOpenTasks(),
+    listDoneBetween(new Date(startMs).toISOString(), new Date(endMs).toISOString()),
+    get<{ content: string }>("SELECT content FROM journal WHERE user_id = @me AND date = ?", [noteKey(date)]),
+    all<{ outcome: string }>("SELECT outcome FROM block_outcomes WHERE user_id = @me AND start_ms >= ? AND start_ms < ?", [startMs, endMs]),
   ]);
+  const carried = open.filter(
+    (t) => t.planned_date === date || t.top_date === date || (t.event_start && Date.parse(t.event_start) >= startMs && Date.parse(t.event_start) < endMs),
+  );
   return {
     date,
     done: done.map((t) => ({ id: t.id, title: t.title })),

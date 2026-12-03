@@ -54,7 +54,8 @@ export function plannedVsActual(records: AnalysisRecord[], to: string, days: num
     if (i === undefined) continue;
     const d = out[i];
     d.planned += r.plannedMin;
-    d.actual += r.actualMin;
+    // Gösterim: sayaç açılmadan "Bitti" denen blokta ölçülmüş süre yoktur; planlanan süre gösterilir.
+    d.actual += !r.focusOnly && r.outcome === "done" ? r.actualMin || r.plannedMin : r.actualMin;
     if (!r.focusOnly) d[r.outcome]++;
   }
   return out;

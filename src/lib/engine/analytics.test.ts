@@ -33,6 +33,19 @@ test("planlanan / gerçekleşen günlere dağılır, boş günler gelir", () => 
   assert.equal(completionRate(days[1]), null);
 });
 
+test("biten blokta ölçülmüş süre yoksa gösterimde planlanan süre sayılır", () => {
+  const days = plannedVsActual(
+    [
+      rec({ start: "2026-03-02T09:00:00Z", plannedMin: 45, actualMin: 0 }),
+      rec({ start: "2026-03-02T11:00:00Z", plannedMin: 60, actualMin: 0, outcome: "partial" }),
+      rec({ start: "2026-03-02T13:00:00Z", plannedMin: 30, actualMin: 20 }),
+    ],
+    "2026-03-02",
+    1,
+  );
+  assert.equal(days[0].actual, 65);
+});
+
 test("hafta toplamları pazartesiye göre gruplanır", () => {
   const days = plannedVsActual([rec({ start: "2026-03-01T09:00:00Z" }), rec({ start: "2026-03-02T09:00:00Z" })], "2026-03-08", 8);
   const w = groupWeeks(days);
