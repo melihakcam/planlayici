@@ -14,6 +14,9 @@ export async function GET(req: Request) {
     login.searchParams.set("next", url.pathname + url.search);
     return NextResponse.redirect(login);
   }
+  // Başka bir site kullanıcının gelen kutusuna metin bırakamasın: paylaşım tarayıcıdan ya da uygulamanın kendisinden gelmeli.
+  const site = req.headers.get("sec-fetch-site");
+  if (site && site !== "none" && site !== "same-origin") return NextResponse.redirect(new URL("/gelen-kutusu", url), 303);
   const parts = ["title", "text", "url"].map((k) => (url.searchParams.get(k) ?? "").trim()).filter(Boolean);
   // Bir parça başka birinin içindeyse (ör. bağlantı hem metinde hem url'de) tekrarlama.
   const unique = parts.filter((p, i) => !parts.some((q, j) => j !== i && q.includes(p) && (q !== p || j < i)));

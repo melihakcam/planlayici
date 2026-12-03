@@ -22,6 +22,11 @@ const write = (q: Queued[]) => {
 
 export const pendingCount = () => read().length;
 
+/** Çıkışta bekleyen notları temizle: aynı cihazda sonra giren başka bir kullanıcının adına gönderilmesin. */
+export function clearQueue() {
+  write([]);
+}
+
 export function onPending(cb: () => void) {
   window.addEventListener("planlayici:kuyruk", cb);
   return () => window.removeEventListener("planlayici:kuyruk", cb);

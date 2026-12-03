@@ -29,8 +29,9 @@ export default function LoginPage() {
       body: JSON.stringify({ username, password, displayName, setup: needsSetup === true, setupToken }),
     });
     if (res.ok) {
-      const next = new URLSearchParams(window.location.search).get("next") || "/";
-      window.location.href = next.startsWith("/") && !next.startsWith("//") ? next : "/";
+      // Yalnızca aynı sitedeki bir sayfaya dön: "/\evil.com" gibi değerler tarayıcıda başka siteye çözülür.
+      const next = new URL(new URLSearchParams(window.location.search).get("next") || "/", window.location.origin);
+      window.location.href = next.origin === window.location.origin ? next.pathname + next.search : "/";
     } else {
       setError((await res.json().catch(() => ({}))).error || "Giriş başarısız");
       setBusy(false);

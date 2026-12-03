@@ -32,7 +32,7 @@ import type { EventRow, ProjectStats } from "@/lib/types";
 import type { User } from "@/lib/users";
 import Modal from "./Modal";
 import CaptureForm from "./CaptureForm";
-import { flushQueue, onPending, pendingCount } from "@/lib/capture";
+import { clearQueue, flushQueue, onPending, pendingCount } from "@/lib/capture";
 import { emitChanged, onChanged, toast, type ToastKind } from "./toast";
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
@@ -95,6 +95,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   const meName = who.data?.users.find((u) => u.id === who.data?.me)?.display_name;
 
   const logout = async () => {
+    await flushQueue();
+    clearQueue();
     await fetch("/api/giris", { method: "DELETE" }).catch(() => {});
     window.location.href = "/giris";
   };
