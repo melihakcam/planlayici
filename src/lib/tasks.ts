@@ -23,6 +23,7 @@ export type TaskInput = Partial<
     | "chunk_min"
     | "time_pref"
     | "assignee"
+    | "energy"
   >
 >;
 
@@ -132,9 +133,9 @@ export async function createTask(input: TaskInput): Promise<Task> {
   await assertProjectVisibleToAll(input.project_id, me(), assignee);
   await run(
     `INSERT INTO tasks (id, user_id, assignee, title, notes, priority, due, duration_min, status, repeat, project_id, parent_id,
-       chunk_min, time_pref, created_at)
+       chunk_min, time_pref, energy, created_at)
      VALUES (@id, @me, @assignee, @title, @notes, @priority, @due, @duration_min, 'todo', @repeat, @project_id, @parent_id,
-       @chunk_min, @time_pref, @created_at)`,
+       @chunk_min, @time_pref, @energy, @created_at)`,
     {
       id,
       assignee,
@@ -148,6 +149,7 @@ export async function createTask(input: TaskInput): Promise<Task> {
       parent_id: input.parent_id || null,
       chunk_min: cleanChunk(input.chunk_min),
       time_pref: cleanPref(input.time_pref),
+      energy: input.energy === "derin" || input.energy === "hafif" ? input.energy : null,
       created_at: nowIso(),
     },
   );

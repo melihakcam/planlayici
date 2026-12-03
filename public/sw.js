@@ -1,6 +1,6 @@
 // Planlayıcı service worker: uygulama kabuğunu önbelleğe alır, bağlantı yoksa çevrimdışı sayfasını gösterir.
 // Veriler (API) her zaman ağdan gelir; eski veri gösterip kafa karıştırmamak için API önbelleğe alınmaz.
-const CACHE = "planlayici-v2";
+const CACHE = "planlayici-v3";
 const SHELL = ["/offline.html", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {

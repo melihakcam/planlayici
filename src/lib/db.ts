@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -175,6 +175,19 @@ const MIGRATIONS: Record<number, string> = {
       SELECT user_id, id, top_date, 'top' FROM tasks WHERE top_date IS NOT NULL
       ON CONFLICT DO NOTHING;
   `,
+  // Gelen kutusu: yakalanan her şey önce buraya düşer; görevde enerji etiketi
+  11: `
+    CREATE TABLE IF NOT EXISTS inbox_items (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      text TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'yakala',
+      created_at TEXT NOT NULL,
+      processed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_inbox_user ON inbox_items(user_id, processed_at);
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS energy TEXT;
+  `,
   // İki kullanıcı + ortak alan: mevcut satırların user_id değeri 'owner'dır ve ilk hesaba aittir.
   9: `
     CREATE TABLE IF NOT EXISTS users (
@@ -303,6 +316,8 @@ type Driver = {
   query(s: Stmt): Promise<{ rows: Row[]; count: number }>;
   tx(stmts: Stmt[]): Promise<void>;
   exec(sql: string): Promise<void>;
+  /** Geçişleri tek işlemde ve kilit altında çalıştırır (aynı anda açılan iki sunucu çakışmasın). */
+  locked(fn: (d: Driver) => Promise<void>): Promise<void>;
 };
 
 /**
@@ -339,7 +354,7 @@ async function postgresDriver(url: string): Promise<Driver> {
     // BIGINT (ms zaman damgaları, COUNT) değerlerini sayı olarak al.
     types: { bigint: { to: 20, from: [20], serialize: (x: number) => String(x), parse: (x: string) => Number(x) } },
   });
-  return {
+  const self: Driver = {
     query: ({ text, params }) =>
       slot(async () => {
         const r = await sql.unsafe(text, params as never[]);
@@ -355,7 +370,28 @@ async function postgresDriver(url: string): Promise<Driver> {
       slot(async () => {
         await sql.unsafe(text);
       }),
+    locked: (fn) =>
+      slot(async () => {
+        await sql.begin(async (t) => {
+          await t.unsafe("SELECT pg_advisory_xact_lock(727274)");
+          const inTx: Driver = {
+            query: async ({ text, params }) => {
+              const r = await t.unsafe(text, params as never[]);
+              return { rows: r as unknown as Row[], count: r.count ?? 0 };
+            },
+            tx: async (stmts) => {
+              for (const s of stmts) await t.unsafe(s.text, s.params as never[]);
+            },
+            exec: async (text) => {
+              await t.unsafe(text);
+            },
+            locked: (inner) => inner(inTx),
+          };
+          await fn(inTx);
+        });
+      }),
   };
+  return self;
 }
 
 async function pgliteDriver(): Promise<Driver> {
@@ -363,7 +399,7 @@ async function pgliteDriver(): Promise<Driver> {
   const dir = path.join(process.cwd(), "data", "pglite");
   fs.mkdirSync(dir, { recursive: true });
   const db = new PGlite(dir, { parsers: { [types.INT8]: (v: string) => Number(v) } });
-  return {
+  const self: Driver = {
     async query({ text, params }) {
       const r = await db.query<Row>(text, params);
       return { rows: r.rows, count: r.affectedRows ?? 0 };
@@ -376,10 +412,24 @@ async function pgliteDriver(): Promise<Driver> {
     async exec(text) {
       await db.exec(text);
     },
+    // PGlite tek süreçte çalışır; kilit gerekmez.
+    locked: (fn) => fn(self),
   };
+  return self;
 }
 
 async function migrate(d: Driver) {
+  // Şema güncelse tek ucuz sorguyla çık: CREATE TABLE IF NOT EXISTS her soğuk başlangıçta çalışmasın.
+  try {
+    const cur = await d.query({ text: "SELECT version FROM schema_version LIMIT 1", params: [] });
+    if (cur.rows.length && Number(cur.rows[0].version) >= SCHEMA_VERSION) return;
+  } catch {
+    // schema_version yok: yeni veritabanı, tam kuruluma geç
+  }
+  await d.locked(runMigrations);
+}
+
+async function runMigrations(d: Driver) {
   await d.exec(SCHEMA);
   const r = await d.query({ text: "SELECT version FROM schema_version LIMIT 1", params: [] });
   let v = r.rows.length ? Number(r.rows[0].version) : 0;

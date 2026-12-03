@@ -27,11 +27,11 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 - [x] Ortak işlerde iki kişinin boş saatlerini birlikte gösterme
 
 ## Faz 2: Anında yakalama
-- [ ] Gelen kutusu (Inbox): yazılan her şey önce buraya düşer, sonra işlenir
-- [ ] Her ekranda sabit hızlı ekleme ve PWA kısayolu ("Not ekle" ana ekran kısayolu)
-- [ ] PWA paylaşım hedefi: telefonda Paylaş → Planlayıcı
-- [ ] Türkçe ayrıştırıcıyı güçlendir: "yarın akşam", "cumaya kadar", "2 saat", "esma ile"
-- [ ] Cihazlar arası anlık senkron (Supabase Realtime) ve çevrimdışı kuyruk
+- [x] Gelen kutusu (Inbox): yazılan her şey önce buraya düşer, sonra işlenir
+- [x] Her ekranda sabit hızlı ekleme ve PWA kısayolu ("Not ekle" ana ekran kısayolu)
+- [x] PWA paylaşım hedefi: telefonda Paylaş → Planlayıcı
+- [x] Türkçe ayrıştırıcıyı güçlendir: "yarın akşam", "cumaya kadar", "2 saat", "esma ile"
+- [x] Cihazlar arası anlık senkron (Supabase Realtime) ve çevrimdışı kuyruk
 
 ## Faz 3: Gerçekçi planlama motoru
 - [ ] **Güne başla** düğmesi: düzensiz uyku için gün, sabit mesai yerine uyanınca başlar
