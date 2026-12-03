@@ -192,17 +192,19 @@ function Shell({ children }: { children: React.ReactNode }) {
     return () => clearInterval(t);
   }, []);
 
-  // Otomatik plan kaydırma (ayarlardan açılırsa): yapılmadan geçen blokları sonraki boşluğa taşı
+  // Kayan işler için yeniden plan önerisi (ayarlardan açılırsa hatırlatır): takvim kendiliğinden değişmez,
+  // öneri Bugün ekranında onay bekler.
   useEffect(() => {
     const run = async () => {
       if (document.visibilityState !== "visible") return;
       try {
         const s = await api<{ autoReschedule: boolean }>("/api/settings");
         if (!s.autoReschedule) return;
-        const r = await api<{ moved: number; planned: unknown[] }>("/api/schedule", { body: { catchUp: true } });
-        if (r.moved) {
-          toast(`${r.planned.length} iş sonraki boş saatlere kaydırıldı`, "info");
-          emitChanged();
+        const r = await api<{ moved: number }>("/api/schedule", { body: { catchUp: true } });
+        const key = `yeniplan:${r.moved}`;
+        if (r.moved && sessionStorage.getItem("yeniplan-bildirildi") !== key) {
+          sessionStorage.setItem("yeniplan-bildirildi", key);
+          toast("Gün kaydı: yeni plan önerisi Bugün ekranında seni bekliyor", "info");
         }
       } catch {}
     };

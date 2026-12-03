@@ -1,7 +1,10 @@
-import { addDays, all, batch, get, nowIso, ymd } from "@/lib/db";
+import { addDays, all, batch, get, nowIso, run, ymd } from "@/lib/db";
 import { deleteEvent, listEvents, syncNow } from "@/lib/events";
 import { body, json, route } from "@/lib/http";
-import { autoPlan, freeSlots } from "@/lib/scheduler";
+import { getDayState } from "@/lib/gun";
+import { adjustEstimate } from "@/lib/engine";
+import { getInsight, visibleMultiplier } from "@/lib/insight";
+import { autoPlan, findSlipped, freeSlots } from "@/lib/scheduler";
 import { suggestTasks } from "@/lib/suggest";
 import { getSettings } from "@/lib/settings";
 import { listTasks } from "@/lib/tasks";
@@ -17,25 +20,24 @@ export const GET = route(async (req) => {
 
   // ?status=1 → ana sayfa için hızlı durum: bugün plan yapıldı mı, kaçırılan blok var mı
   if (new URL(req.url).searchParams.get("status")) {
-    const [plan, missed] = await Promise.all([
+    const [plan, slipped] = await Promise.all([
       get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE user_id = @me AND date = ?", [today]),
-      get<{ n: number }>(
-        `SELECT COUNT(*) AS n FROM events e JOIN tasks t ON t.id = e.task_id
-         WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND e.end_ms < ? AND e.end_ms > ?`,
-        [Date.now(), Date.now() - 7 * 864e5],
-      ),
+      findSlipped(),
     ]);
-    return json({ plannedAt: plan?.planned_at ?? null, missed: missed?.n ?? 0 });
+    // missed: yeniden plan bekleyen iş sayısı (öneri /api/yeniplan'dan alınır)
+    return json({ plannedAt: plan?.planned_at ?? null, missed: slipped.taskIds.length });
   }
 
   await syncNow().catch(() => {});
-  const [tasks, events, slots, suggestions, plan, settings] = await Promise.all([
+  const [tasks, events, slots, suggestions, plan, settings, insight, dayState] = await Promise.all([
     listTasks(),
     listEvents(dayStart.getTime(), addDays(dayStart, 1).getTime()),
     freeSlots(Date.now(), 1),
     suggestTasks(20),
     get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE user_id = @me AND date = ?", [today]),
     getSettings(),
+    getInsight(),
+    getDayState(Date.now()),
   ]);
   const todo = tasks.filter((t) => t.status === "todo" && !t.parent_id);
   // Dünden kalanlar: geçmişe ayrılmış ya da tarihi geçmiş ama yapılmamış işler
@@ -47,10 +49,25 @@ export const GET = route(async (req) => {
         (t.due && t.due < today) ||
         (t.event_end && Date.parse(t.event_end) < dayStart.getTime())),
   );
+  const adj = (t: (typeof todo)[number]) => adjustEstimate(t.duration_min, insight.multiplierFor("genel"));
+  // Bugün zaten bloğu olan işler: kapasite hesabında çift sayılmasın diye ayrıca verilir
+  const blockedToday = Object.values(
+    events
+      .filter((e) => e.task_id && !e.all_day)
+      .reduce<Record<string, { taskId: string; minutes: number; energy: "derin" | "hafif" }>>((acc, e) => {
+        const t = tasks.find((x) => x.id === e.task_id);
+        const cur = (acc[e.task_id!] ??= { taskId: e.task_id!, minutes: 0, energy: t?.energy === "derin" ? "derin" : "hafif" });
+        cur.minutes += Math.round((e.end_ms - e.start_ms) / 60_000);
+        return acc;
+      }, {}),
+  );
   return json({
     date: today,
     plannedAt: plan?.planned_at ?? null,
-    leftovers,
+    dayState,
+    calibration: visibleMultiplier(insight),
+    blockedToday,
+    leftovers: leftovers.map((t) => ({ ...t, adjMin: adj(t) })),
     events: events.filter((e) => !e.task_id),
     taskBlocks: events.filter((e) => e.task_id),
     freeMinutes: Math.round(slots.reduce((a, s) => a + (s.end - s.start), 0) / 60_000),
@@ -71,6 +88,14 @@ export const POST = route(async (req) => {
   const today = ymd(new Date());
   const ids = [...new Set([...(b.topIds ?? []), ...(b.taskIds ?? [])])].filter((x): x is string => typeof x === "string");
   const top = new Set((b.topIds ?? []).slice(0, 3));
+  // Dünden (ya da daha önceden) devreden işler erteleme sayacını bir artırır; işaret bugüne alınınca tekrar sayılmaz.
+  if (ids.length) {
+    await run(
+      `UPDATE tasks SET postponed = postponed + 1 WHERE id IN (${ids.map(() => "?").join(",")})
+       AND id IN (SELECT task_id FROM task_day WHERE user_id = @me AND kind = 'planned' AND date < ?)`,
+      [...ids, today],
+    );
+  }
   // Gün işaretleri kişiye özeldir (task_day); yalnızca kullanıcının görebildiği görevler yazılır.
   await batch([
     // Bugünkü önceki "en önemli" işaretlerini (ve seçilen işlerin eski işaretlerini) temizle

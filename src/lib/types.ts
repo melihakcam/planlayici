@@ -61,6 +61,8 @@ export type Task = {
   time_pref: TimePref | null;
   /** Zihinsel yük etiketi */
   energy: "derin" | "hafif" | null;
+  /** Kaç kez ertelendi ya da yapılmadan devredildi */
+  postponed: number;
   /** Görevi oluşturan kullanıcı */
   user_id: string;
   /** null = oluşturan, kullanıcı id'si ya da "ikimiz" */
@@ -117,7 +119,7 @@ export type ProjectStats = Project & {
 };
 
 /** Sabah planı için öneri */
-export type Suggestion = { task: Task; score: number; reasons: string[] };
+export type Suggestion = { task: Task; score: number; reasons: string[]; suggestShrink?: boolean; adjMin?: number };
 
 export type Habit = {
   id: string;

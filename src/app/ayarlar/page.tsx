@@ -39,6 +39,8 @@ type Settings = {
   autoReschedule: boolean;
   dailyMaxMinutes: number;
   dailyFocusGoal: number;
+  jobBlock: { days: string; start: string; end: string } | null;
+  wakeHours: number;
 };
 
 const WEEKDAYS_LONG = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
@@ -347,13 +349,64 @@ export default function SettingsPage() {
             <label className="flex items-start gap-3 rounded-xl border border-theme p-3">
               <input type="checkbox" className="mt-1" checked={form.autoReschedule} onChange={(e) => set({ autoReschedule: e.target.checked })} />
               <span>
-                <span className="block text-sm font-medium">Kaçırılan işleri otomatik kaydır</span>
+                <span className="block text-sm font-medium">Kayan işler için plan önerisi bildir</span>
                 <span className="muted block text-xs">
-                  Planlandığı saat geçmiş ama tamamlanmamış işler, uygulama açıkken 10 dakikada bir sonraki boş saate taşınır.
-                  Kapalıyken ana sayfada &quot;Planı kaydır&quot; düğmesi çıkar.
+                  Planlandığı saat geçmiş ama tamamlanmamış işler için yeni plan önerisi hazırlanır ve haber verilir.
+                  Takvim kendiliğinden değişmez; öneriyi Bugün ekranında sen onaylarsın.
                 </span>
               </span>
             </label>
+          </section>
+
+          {/* Gün ve sabit iskelet */}
+          <section className="card space-y-4">
+            <div>
+              <h2 className="font-semibold">Gün ve sabit iskelet</h2>
+              <p className="muted text-xs">
+                &quot;Güne başla&quot; düğmesine basınca o günün planı uyandığın andan başlar. Ders programındaki dersler (dönem içinde) ve aşağıdaki iş/mesai
+                saatleri otomatik dolu sayılır; uyku planlama penceresinin dışında kalır.
+              </p>
+            </div>
+            <Field label="Güne başladıktan sonra kaç saat planlansın">
+              <Num value={form.wakeHours ?? 16} min={6} max={22} onChange={(v) => set({ wakeHours: v })} />
+            </Field>
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={Boolean(form.jobBlock)}
+                onChange={(e) => set({ jobBlock: e.target.checked ? { days: "12345", start: "09:00", end: "17:00" } : null })}
+              />
+              Her hafta tekrarlayan iş / mesai saatim var
+            </label>
+            {form.jobBlock && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+                    const on = form.jobBlock!.days.includes(String(d));
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        aria-pressed={on}
+                        className={on ? "btn-primary px-3 py-1 text-xs" : "btn-ghost px-3 py-1 text-xs"}
+                        onClick={() => {
+                          const days = on ? form.jobBlock!.days.replace(String(d), "") : form.jobBlock!.days + d;
+                          set({ jobBlock: { ...form.jobBlock!, days } });
+                        }}
+                      >
+                        {WEEKDAYS_SHORT[d]}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2">
+                  <input type="time" className="input max-w-32 py-1.5" value={form.jobBlock.start} onChange={(e) => set({ jobBlock: { ...form.jobBlock!, start: e.target.value } })} />
+                  <span className="muted">–</span>
+                  <input type="time" className="input max-w-32 py-1.5" value={form.jobBlock.end} onChange={(e) => set({ jobBlock: { ...form.jobBlock!, end: e.target.value } })} />
+                  <span className="muted text-xs">Bitiş başlangıçtan önceyse (gece vardiyası) ertesi güne sarkar.</span>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* Takvim */}

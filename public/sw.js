@@ -1,6 +1,6 @@
 // Planlayıcı service worker: uygulama kabuğunu önbelleğe alır, bağlantı yoksa çevrimdışı sayfasını gösterir.
 // Veriler (API) her zaman ağdan gelir; eski veri gösterip kafa karıştırmamak için API önbelleğe alınmaz.
-const CACHE = "planlayici-v3";
+const CACHE = "planlayici-v4";
 const SHELL = ["/offline.html", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {
@@ -58,7 +58,15 @@ self.addEventListener("push", (e) => {
       badge: "/icons/icon-192.png",
       tag: d.tag,
       renotify: Boolean(d.tag),
-      data: { url: d.url || "/" },
+      // Blok bitti bildirimi: tek dokunuşla sonuç düğmeleri
+      actions: d.blockEventId
+        ? [
+            { action: "done", title: "Bitti" },
+            { action: "partial", title: "Yarım" },
+            { action: "skipped", title: "Yapmadım" },
+          ]
+        : [],
+      data: { url: d.url || "/", blockEventId: d.blockEventId || null },
     }),
   );
 });
@@ -66,6 +74,23 @@ self.addEventListener("push", (e) => {
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const url = (e.notification.data && e.notification.data.url) || "/";
+  const eventId = e.notification.data && e.notification.data.blockEventId;
+  if (eventId && (e.action === "done" || e.action === "partial" || e.action === "skipped")) {
+    // Yarım için kalan süre sorulmaz: varsayılan bloğun yarısı; uygulamada değiştirilebilir.
+    e.waitUntil(
+      fetch("/api/blok", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventId, outcome: e.action }),
+      })
+        .then((r) => {
+          if (!r.ok) return self.clients.openWindow(url);
+        })
+        .catch(() => self.clients.openWindow(url)),
+    );
+    return;
+  }
   e.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       for (const c of list) {
