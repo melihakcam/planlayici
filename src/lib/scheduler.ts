@@ -1,7 +1,8 @@
 import { addDays, all, me, run, runAs, ymd } from "./db";
 import { createEvent, deleteEvent, listEvents } from "./events";
 import { dayWindow, getSettings } from "./settings";
-import { ASSIGNED_TO_ME, VISIBLE } from "./tasks";
+import { MY_DAYS, withDays } from "./tasks";
+import { ASSIGNED_TO_ME, VISIBLE } from "./visibility";
 import { PRIORITY_GOOGLE_COLOR, TIME_PREFS, type Task } from "./types";
 
 type Slot = { start: number; end: number };
@@ -104,9 +105,12 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
     for (const a of auto) await deleteEvent(a.id).catch(() => {});
   }
 
-  let tasks = await all<Task & { scheduled: number }>(
-    `SELECT t.*, (SELECT (COALESCE(SUM(e.end_ms - e.start_ms), 0) / 60000)::int FROM events e WHERE e.task_id = t.id AND e.deleted = 0 AND e.user_id = @me) AS scheduled
-     FROM tasks t WHERE t.status = 'todo' AND ${VISIBLE} AND ${ASSIGNED_TO_ME}`,
+  let tasks = withDays(
+    await all<Task & { scheduled: number }>(
+      `SELECT t.*, (SELECT (COALESCE(SUM(e.end_ms - e.start_ms), 0) / 60000)::int FROM events e WHERE e.task_id = t.id AND e.deleted = 0 AND e.user_id = @me) AS scheduled,
+         ${MY_DAYS}
+       FROM tasks t WHERE t.status = 'todo' AND ${VISIBLE} AND ${ASSIGNED_TO_ME}`,
+    ),
   );
   if (opts.taskIds?.length) tasks = tasks.filter((t) => opts.taskIds!.includes(t.id));
   // Alt görevi olan ana görevleri değil, alt görevleri planla.

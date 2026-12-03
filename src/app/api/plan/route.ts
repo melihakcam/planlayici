@@ -5,6 +5,7 @@ import { autoPlan, freeSlots } from "@/lib/scheduler";
 import { suggestTasks } from "@/lib/suggest";
 import { getSettings } from "@/lib/settings";
 import { listTasks } from "@/lib/tasks";
+import { VISIBLE } from "@/lib/visibility";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -68,15 +69,27 @@ export const GET = route(async (req) => {
 export const POST = route(async (req) => {
   const b = await body<{ taskIds?: string[]; topIds?: string[] }>(req);
   const today = ymd(new Date());
-  const ids = [...new Set([...(b.topIds ?? []), ...(b.taskIds ?? [])])];
+  const ids = [...new Set([...(b.topIds ?? []), ...(b.taskIds ?? [])])].filter((x): x is string => typeof x === "string");
   const top = new Set((b.topIds ?? []).slice(0, 3));
+  // Gün işaretleri kişiye özeldir (task_day); yalnızca kullanıcının görebildiği görevler yazılır.
   await batch([
-    // Bugünkü önceki "en önemli" işaretlerini temizle
-    { sql: "UPDATE tasks SET top_date = NULL WHERE top_date = ? AND user_id = @me", args: [today] },
+    // Bugünkü önceki "en önemli" işaretlerini (ve seçilen işlerin eski işaretlerini) temizle
+    {
+      sql: `DELETE FROM task_day WHERE user_id = @me AND kind = 'top' AND (date = ? OR task_id IN (${ids.map(() => "?").join(",") || "NULL"}))`,
+      args: [today, ...ids],
+    },
     ...ids.map((id) => ({
-      sql: "UPDATE tasks SET planned_date = ?, top_date = ? WHERE id = ? AND (user_id = @me OR project_id IN (SELECT id FROM projects WHERE shared = 1))",
-      args: [today, top.has(id) ? today : null, id],
+      sql: `INSERT INTO task_day (user_id, task_id, date, kind) SELECT @me, t.id, ?, 'planned' FROM tasks t WHERE t.id = ? AND ${VISIBLE}
+            ON CONFLICT (user_id, task_id, kind) DO UPDATE SET date = excluded.date`,
+      args: [today, id],
     })),
+    ...ids
+      .filter((id) => top.has(id))
+      .map((id) => ({
+        sql: `INSERT INTO task_day (user_id, task_id, date, kind) SELECT @me, t.id, ?, 'top' FROM tasks t WHERE t.id = ? AND ${VISIBLE}
+              ON CONFLICT (user_id, task_id, kind) DO UPDATE SET date = excluded.date`,
+        args: [today, id],
+      })),
     {
       sql: `INSERT INTO daily_plans (user_id, date, planned_at) VALUES (@me, ?, ?)
             ON CONFLICT (user_id, date) DO UPDATE SET planned_at = excluded.planned_at`,

@@ -1,7 +1,7 @@
 import webpush from "web-push";
-import { addDays, all, get, me, nowIso, parseYmd, run, runAs, ymd } from "./db";
+import { addDays, all, FIRST_USER_ID, get, me, nowIso, parseYmd, run, runAs, ymd } from "./db";
 import { getSettings } from "./settings";
-import { ASSIGNED_TO_ME, VISIBLE } from "./tasks";
+import { ASSIGNED_TO_ME, VISIBLE } from "./visibility";
 import { listUsers } from "./users";
 
 /**
@@ -77,7 +77,9 @@ const hm = (ms: number) => new Date(ms).toLocaleTimeString("tr-TR", { hour: "2-d
 export async function tick(now = Date.now()) {
   let due = 0;
   let sent = 0;
-  for (const u of await listUsers()) {
+  // Hesap yoksa (ilk kurulum beklenirken) eski tek kullanıcılı verinin sahibi "owner" için çalışır.
+  const users = await listUsers();
+  for (const u of users.length ? users : [{ id: FIRST_USER_ID, username: FIRST_USER_ID }]) {
     try {
       const r = await runAs(u.id, () => tickUser(now));
       due += r.due;

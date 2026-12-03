@@ -1,8 +1,9 @@
 import { getCalendar, isLocalCalendar, isWritable, listCalendars, syncCalendarList } from "./calendars";
-import { addDays, all, batch, get, me, nowIso, parseYmd, run, uid, ymd, type Args } from "./db";
+import { addDays, all, batch, get, me, nowIso, parseYmd, run, runAs, uid, ymd, type Args } from "./db";
 import { getAccount, getAccountRow, gfetch, GoogleError, setAccountField } from "./google";
 import { getSettings } from "./settings";
 import type { EventRow } from "./types";
+import { VISIBLE } from "./visibility";
 
 export type EventInput = {
   title?: string;
@@ -136,6 +137,10 @@ function rrule(r: RepeatRule, allDay: boolean) {
 
 export async function createEvent(input: EventInput): Promise<EventRow> {
   if (!input.start) throw new Error("Başlangıç zorunlu");
+  // Yalnızca kullanıcının görebildiği bir göreve bağlanabilir.
+  if (input.taskId && !(await get("SELECT 1 FROM tasks t WHERE t.id = ? AND " + VISIBLE, [input.taskId]))) {
+    throw new Error("Görev bulunamadı");
+  }
   const settings = await getSettings();
   const calendarId = input.calendarId || (await defaultCalendarId(settings.planCalendarId));
   await assertWritable(calendarId);
@@ -284,6 +289,25 @@ const hardDeleteStmts = (id: string) => [
   { sql: "DELETE FROM events WHERE id = ?", args: [id] },
 ];
 const hardDelete = (id: string) => batch(hardDeleteStmts(id));
+
+/**
+ * Görevin henüz başlamamış bloklarını TÜM kullanıcılar için kaldırır (görev bitti ya da silindi).
+ * Her blok sahibinin adına silinir (Google'a yansısın diye); silinemezse yumuşak silinir, yetim kalmaz.
+ */
+export async function dropFutureBlocksAll(taskIds: string[]) {
+  if (!taskIds.length) return;
+  const rows = await all<{ id: string; user_id: string }>(
+    `SELECT id, user_id FROM events WHERE task_id IN (${taskIds.map(() => "?").join(",")}) AND deleted = 0 AND start_ms > ?`,
+    [...taskIds, Date.now()],
+  );
+  for (const r of rows) {
+    try {
+      await runAs(r.user_id, () => deleteEvent(r.id));
+    } catch {
+      await run("UPDATE events SET deleted = 1, dirty = 1, updated_at = ? WHERE id = ?", [nowIso(), r.id]);
+    }
+  }
+}
 
 /** series=true: tekrarlayan etkinliğin tüm serisini siler. */
 export async function deleteEvent(id: string, series = false) {

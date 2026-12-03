@@ -1,4 +1,5 @@
-import { get, runAs } from "@/lib/db";
+import { hasCronSecret } from "@/lib/auth";
+import { FIRST_USER_ID, get, runAs } from "@/lib/db";
 import { syncNow } from "@/lib/events";
 import { markRun } from "@/lib/health";
 import { json } from "@/lib/http";
@@ -12,13 +13,13 @@ export const maxDuration = 60;
  * hareketsizlikten duraklatılmasını önler ve her kullanıcının Google Takvim'ini senkronlar.
  */
 export async function GET(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (secret && req.headers.get("authorization") !== `Bearer ${secret}`) {
-    return json({ error: "Yetkisiz" }, 401);
-  }
+  if (!hasCronSecret(req)) return json({ error: "Yetkisiz" }, 401);
   await get("SELECT 1 AS ok");
   const sync: Record<string, string> = {};
-  for (const u of await listUsers()) {
+  // Henüz hesap açılmamışsa (dağıtımdan sonra ilk kurulum bekleniyorken) eski tek kullanıcılı
+  // verinin sahibi "owner" kimliğiyle senkron çalışmaya devam eder; hesap açılınca aynı kimliği alır.
+  const users = await listUsers();
+  for (const u of users.length ? users : [{ id: FIRST_USER_ID, username: FIRST_USER_ID }]) {
     try {
       await runAs(u.id, () => syncNow());
       sync[u.username] = "tamam";

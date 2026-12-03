@@ -25,9 +25,9 @@ Google Takvim ile **iki yönlü senkronize** çalışan kişisel program uygulam
 ## Yayına almadan önce: kontrol listesi
 
 - [ ] **Google OAuth uygulamasını "In production" moduna al.** Google Cloud Console → *Google Auth Platform* → **Audience** → **Publish app**. Bunu yapmazsan uygulama "Testing" modunda kalır ve Google Takvim bağlantısı **7 günde bir kopar**. Kişisel kullanımda Google doğrulaması gerekmez; yalnızca "doğrulanmadı" uyarısı görünmeye devam eder.
-- [ ] `SESSION_SECRET` (ya da en az `CRON_SECRET`) tanımlı; giriş çerezleri bununla imzalanır.
+- [ ] `SESSION_SECRET` tanımlı (zorunlu, yedeği yok); giriş çerezleri bununla imzalanır. `SETUP_TOKEN` de tanımlı: ilk hesabı yalnızca bu anahtarı bilen açabilir.
 - [ ] `APP_URL`, `DATABASE_URL`, Google anahtarları ve `CRON_SECRET` Vercel ortamında tanımlı.
-- [ ] İlk açılışta **İlk hesabı oluştur** ekranından hesabını aç; mevcut veriler bu hesaba bağlanır. İkinci kişi için **Ayarlar → Hesaplar → Kullanıcı ekle**.
+- [ ] Yayından hemen sonra `/giris` ekranında **Kurulum anahtarı** (`SETUP_TOKEN`) ile **İlk hesabı oluştur**; mevcut veriler bu hesaba bağlanır. Hesabı başkası açmadan önce bunu yap. Şifre en az 10 karakter. Hesap açılana kadar zamanlayıcılar (`/api/cron`, `/api/tick`) eski veri sahibi için çalışmaya devam eder. İkinci kişi için **Ayarlar → Hesaplar → Kullanıcı ekle**.
 - [ ] `/api/health` adresini kontrol et (giriş yapmışken ya da `Authorization: Bearer <CRON_SECRET>` ile): veritabanı, Google bağlantısı ve son zamanlayıcı çalışmaları görünür.
 
 ## 1. Kurulum
@@ -128,7 +128,8 @@ Uygulama internette çalışır; telefondan ve bilgisayardan aynı verilere eri�
    |---|---|
    | `DATABASE_URL` | Supabase bağlantı adresi (Adım 1.3) |
    | `APP_URL` | `https://planlayici-xxxx.vercel.app` (size verilen adres) |
-   | `SESSION_SECRET` | Oturum çerezlerini imzalayan uzun rastgele metin (boşsa `CRON_SECRET` kullanılır). Kullanıcı adı ve şifreler uygulamanın içinde oluşturulur |
+   | `SESSION_SECRET` | Oturum çerezlerini imzalayan uzun rastgele metin (zorunlu, yedeği yok). Kullanıcı adı ve şifreler uygulamanın içinde oluşturulur |
+   | `SETUP_TOKEN` | İlk hesabı oluşturmak için uzun rastgele kurulum anahtarı; boşsa ilk hesap açılamaz |
    | `APP_TIMEZONE` | `Europe/Istanbul` |
    | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google anahtarları (Bölüm 2) |
    | `CRON_SECRET` | Rastgele uzun bir metin |

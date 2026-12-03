@@ -434,9 +434,23 @@ function AccountsCard() {
       setBusy(false);
     }
   };
-  const logout = async () => {
-    await fetch("/api/giris", { method: "DELETE" });
+  const logout = async (all = false) => {
+    await fetch(`/api/giris${all ? "?all=1" : ""}`, { method: "DELETE" });
     window.location.href = "/giris";
+  };
+  const [pw, setPw] = useState<{ currentPassword: string; newPassword: string } | null>(null);
+  const changePw = async () => {
+    if (!pw) return;
+    setBusy(true);
+    try {
+      await api("/api/kullanicilar", { method: "PATCH", body: pw });
+      toast("Şifre değişti; diğer cihazlardaki oturumlar kapandı", "success");
+      setPw(null);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -454,7 +468,7 @@ function AccountsCard() {
         <div className="grid gap-2 sm:grid-cols-3">
           <input className="input" placeholder="Görünen ad (ör. Esma)" value={f.displayName} onChange={(e) => setF({ ...f, displayName: e.target.value })} />
           <input className="input" placeholder="Kullanıcı adı" autoCapitalize="none" value={f.username} onChange={(e) => setF({ ...f, username: e.target.value })} />
-          <input className="input" type="password" placeholder="Şifre (en az 6)" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+          <input className="input" type="password" placeholder="Şifre (en az 10)" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
         </div>
       )}
       <div className="flex flex-wrap gap-2">
@@ -468,10 +482,27 @@ function AccountsCard() {
               <Plus size={16} /> Kullanıcı ekle
             </button>
           ))}
-        <button className="btn-ghost" onClick={logout}>
+        <button className="btn-ghost" onClick={() => logout()}>
           <LogOut size={16} /> Çıkış yap
         </button>
+        <button className="btn-ghost" onClick={() => logout(true)}>
+          <LogOut size={16} /> Tüm oturumları kapat
+        </button>
+        {!pw && (
+          <button className="btn-ghost" onClick={() => setPw({ currentPassword: "", newPassword: "" })}>
+            Şifreyi değiştir
+          </button>
+        )}
       </div>
+      {pw && (
+        <div className="grid gap-2 sm:grid-cols-3">
+          <input className="input" type="password" placeholder="Mevcut şifre" autoComplete="current-password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />
+          <input className="input" type="password" placeholder="Yeni şifre (en az 10)" autoComplete="new-password" value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} />
+          <button className="btn-primary" disabled={busy || !pw.currentPassword || !pw.newPassword} onClick={changePw}>
+            Şifreyi kaydet
+          </button>
+        </div>
+      )}
     </section>
   );
 }

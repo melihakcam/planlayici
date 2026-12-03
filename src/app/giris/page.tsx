@@ -8,6 +8,7 @@ export default function LoginPage() {
   const [username, setUsername] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [setupToken, setSetupToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -25,7 +26,7 @@ export default function LoginPage() {
     const res = await fetch("/api/giris", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password, displayName, setup: needsSetup === true }),
+      body: JSON.stringify({ username, password, displayName, setup: needsSetup === true, setupToken }),
     });
     if (res.ok) {
       const next = new URLSearchParams(window.location.search).get("next") || "/";
@@ -47,6 +48,16 @@ export default function LoginPage() {
         </div>
         {needsSetup && <p className="muted text-sm">Henüz hesap yok. İlk hesabı oluştur; mevcut veriler bu hesaba bağlanır.</p>}
         {needsSetup && (
+          <input
+            className="input"
+            type="password"
+            placeholder="Kurulum anahtarı"
+            autoComplete="off"
+            value={setupToken}
+            onChange={(e) => setSetupToken(e.target.value)}
+          />
+        )}
+        {needsSetup && (
           <input className="input" placeholder="Görünen ad" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
         )}
         <div className="relative">
@@ -66,14 +77,14 @@ export default function LoginPage() {
           <input
             type="password"
             className="input pl-9"
-            placeholder={needsSetup ? "Şifre (en az 6 karakter)" : "Şifre"}
+            placeholder={needsSetup ? "Şifre (en az 10 karakter)" : "Şifre"}
             autoComplete={needsSetup ? "new-password" : "current-password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <button className="btn-primary w-full" disabled={busy || needsSetup === null || !username || !password}>
+        <button className="btn-primary w-full" disabled={busy || needsSetup === null || !username || !password || (needsSetup === true && !setupToken)}>
           {busy ? "Bekleyin…" : needsSetup ? "İlk hesabı oluştur" : "Giriş yap"}
         </button>
       </form>

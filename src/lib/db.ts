@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -146,6 +146,35 @@ CREATE TABLE IF NOT EXISTS journal (
 
 /** Gelecekteki şema değişiklikleri buraya sürüm sırasıyla eklenir. */
 const MIGRATIONS: Record<number, string> = {
+  // Güvenlik ve kişiye özel gün planı: oturum sürümü, hesap kotası, giriş denemeleri, görev-gün tablosu.
+  // tasks.planned_date / top_date sütunları korunur ama artık kullanılmaz; değerler task_day'e kopyalanır.
+  10: `
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS session_version INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS slot INTEGER;
+    UPDATE users SET slot = s.rn FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY created_at, id) AS rn FROM users) s
+      WHERE users.id = s.id AND users.slot IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_slot ON users(slot);
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      key TEXT PRIMARY KEY,
+      fails INTEGER NOT NULL DEFAULT 0,
+      window_start BIGINT NOT NULL,
+      locked_until BIGINT NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS task_day (
+      user_id TEXT NOT NULL,
+      task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      date TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      PRIMARY KEY (user_id, task_id, kind)
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_day_date ON task_day(user_id, kind, date);
+    INSERT INTO task_day (user_id, task_id, date, kind)
+      SELECT user_id, id, planned_date, 'planned' FROM tasks WHERE planned_date IS NOT NULL
+      ON CONFLICT DO NOTHING;
+    INSERT INTO task_day (user_id, task_id, date, kind)
+      SELECT user_id, id, top_date, 'top' FROM tasks WHERE top_date IS NOT NULL
+      ON CONFLICT DO NOTHING;
+  `,
   // İki kullanıcı + ortak alan: mevcut satırların user_id değeri 'owner'dır ve ilk hesaba aittir.
   9: `
     CREATE TABLE IF NOT EXISTS users (

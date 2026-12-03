@@ -1,5 +1,5 @@
 import { addDays, all, batch, get, me, nowIso, run, uid } from "./db";
-import { VISIBLE } from "./tasks";
+import { VISIBLE } from "./visibility";
 import { getSettings } from "./settings";
 import type { Area, Project, ProjectStats } from "./types";
 
