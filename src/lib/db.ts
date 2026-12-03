@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -146,6 +146,19 @@ CREATE TABLE IF NOT EXISTS journal (
 
 /** Gelecekteki şema değişiklikleri buraya sürüm sırasıyla eklenir. */
 const MIGRATIONS: Record<number, string> = {
+  // Gelen kutusu: yakalanan her şey önce buraya düşer; görevde enerji etiketi
+  10: `
+    CREATE TABLE IF NOT EXISTS inbox_items (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      text TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'yakala',
+      created_at TEXT NOT NULL,
+      processed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_inbox_user ON inbox_items(user_id, processed_at);
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS energy TEXT;
+  `,
   // İki kullanıcı + ortak alan: mevcut satırların user_id değeri 'owner'dır ve ilk hesaba aittir.
   9: `
     CREATE TABLE IF NOT EXISTS users (
@@ -351,6 +364,13 @@ async function pgliteDriver(): Promise<Driver> {
 }
 
 async function migrate(d: Driver) {
+  // Şema güncelse tek ucuz sorguyla çık: CREATE TABLE IF NOT EXISTS her soğuk başlangıçta çalışmasın.
+  try {
+    const cur = await d.query({ text: "SELECT version FROM schema_version LIMIT 1", params: [] });
+    if (cur.rows.length && Number(cur.rows[0].version) >= SCHEMA_VERSION) return;
+  } catch {
+    // schema_version yok: yeni veritabanı, tam kuruluma geç
+  }
   await d.exec(SCHEMA);
   const r = await d.query({ text: "SELECT version FROM schema_version LIMIT 1", params: [] });
   let v = r.rows.length ? Number(r.rows[0].version) : 0;

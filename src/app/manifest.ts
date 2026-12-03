@@ -18,7 +18,14 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
       { src: "/icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
+    share_target: {
+      action: "/paylas",
+      method: "GET",
+      params: { title: "title", text: "text", url: "url" },
+    },
     shortcuts: [
+      { name: "Not ekle", short_name: "Not ekle", url: "/?yakala=1" },
+      { name: "Gelen kutusu", url: "/gelen-kutusu" },
       { name: "Planla", url: "/planla" },
       { name: "Odak", url: "/odak" },
       { name: "Görevler", url: "/gorevler" },

@@ -59,6 +59,8 @@ export type Task = {
   chunk_min: number | null;
   /** Tercih edilen zaman dilimi */
   time_pref: TimePref | null;
+  /** Zihinsel yük etiketi */
+  energy: "derin" | "hafif" | null;
   /** Görevi oluşturan kullanıcı */
   user_id: string;
   /** null = oluşturan, kullanıcı id'si ya da "ikimiz" */

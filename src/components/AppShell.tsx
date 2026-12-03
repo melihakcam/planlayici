@@ -12,6 +12,7 @@ import {
   Flame,
   FolderKanban,
   GraduationCap,
+  Inbox,
   LayoutDashboard,
   LogOut,
   Moon,
@@ -30,8 +31,9 @@ import { api, useApi } from "@/lib/client";
 import type { EventRow, ProjectStats } from "@/lib/types";
 import type { User } from "@/lib/users";
 import Modal from "./Modal";
-import QuickAdd from "./QuickAdd";
-import { emitChanged, toast, type ToastKind } from "./toast";
+import CaptureForm from "./CaptureForm";
+import { flushQueue, onPending, pendingCount } from "@/lib/capture";
+import { emitChanged, onChanged, toast, type ToastKind } from "./toast";
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
@@ -39,6 +41,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: "Plan",
     items: [
       { href: "/", label: "Bugün", icon: LayoutDashboard },
+      { href: "/gelen-kutusu", label: "Gelen kutusu", icon: Inbox },
       { href: "/planla", label: "Planla", icon: Sunrise },
       { href: "/takvim", label: "Takvim", icon: CalendarDays },
       { href: "/gorevler", label: "Görevler", icon: CheckSquare },
@@ -73,7 +76,8 @@ const SYNC_EVERY_MS = 5 * 60_000;
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   // Giriş sayfasında menü, senkron ve bildirimler çalışmaz.
-  if (usePathname() === "/giris") return <main className="px-4">{children}</main>;
+  const p0 = usePathname();
+  if (p0 === "/giris" || p0 === "/gizlilik") return <main className="px-4">{children}</main>;
   return <Shell>{children}</Shell>;
 }
 
@@ -85,6 +89,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<{ id: number; message: string; kind: ToastKind }[]>([]);
   const notified = useRef(new Set<string>());
   const [moreOpen, setMoreOpen] = useState(false);
+  const [inboxN, setInboxN] = useState(0);
+  const [pending, setPending] = useState(0);
   const who = useApi<{ me: string; users: User[] }>("/api/kullanicilar");
   const meName = who.data?.users.find((u) => u.id === who.data?.me)?.display_name;
 
@@ -214,10 +220,54 @@ function Shell({ children }: { children: React.ReactNode }) {
     navigator.serviceWorker.register("/sw.js").catch(() => {});
   }, []);
 
-  // Hızlı yakalama: her sayfada "+" düğmesi ve N kısayolu
+  // Cihazlar arası senkron: odaklanınca ve görünürken 25 sn'de bir verileri yenile; bekleyen yakalamaları gönder
+  const refreshInbox = useCallback(async () => {
+    try {
+      setInboxN((await api<unknown[]>("/api/inbox")).length);
+    } catch {}
+  }, []);
+  useEffect(() => {
+    setPending(pendingCount());
+    const offPending = onPending(() => setPending(pendingCount()));
+    const offChanged = onChanged(refreshInbox);
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      flushQueue();
+      refreshInbox();
+      emitChanged();
+    };
+    refreshInbox();
+    flushQueue();
+    const t = setInterval(refresh, 25_000);
+    const online = () => flushQueue();
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", online);
+    return () => {
+      offPending();
+      offChanged();
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", online);
+    };
+  }, [refreshInbox]);
+
+  // Hızlı yakalama: her sayfada "+" düğmesi, N / Ctrl+K kısayolu, PWA "Not ekle" kısayolu (?yakala=1)
   const [captureOpen, setCaptureOpen] = useState(false);
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("yakala")) {
+      setCaptureOpen(true);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
+  useEffect(() => {
     const h = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCaptureOpen(true);
+        return;
+      }
       const el = e.target as HTMLElement;
       if (el.closest("input, textarea, select, [contenteditable=true]") || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "n" || e.key === "N") {
@@ -247,6 +297,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         {active && <span className="hero-gradient absolute inset-y-2 left-0 w-1 rounded-r-full" aria-hidden />}
         <Icon size={18} strokeWidth={active ? 2.25 : 2} />
         {label}
+        {href === "/gelen-kutusu" && inboxN > 0 && <span className="ml-auto rounded-full bg-brand-600 px-2 text-xs font-bold text-white">{inboxN}</span>}
       </Link>
     );
   };
@@ -377,11 +428,16 @@ function Shell({ children }: { children: React.ReactNode }) {
         <button
           onClick={() => setCaptureOpen(true)}
           className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-30 grid h-14 w-14 place-items-center rounded-2xl hero-gradient glow text-white transition duration-150 hover:scale-105 active:scale-95 md:bottom-6 md:right-6"
-          aria-label="Hızlı görev ekle (kısayol: N)"
-          title="Hızlı görev ekle (N)"
+          aria-label="Hızlı yakala (kısayol: N ya da Ctrl+K)"
+          title="Hızlı yakala (N ya da Ctrl+K)"
         >
           <Plus size={26} />
         </button>
+      )}
+      {pending > 0 && (
+        <span className="fixed bottom-[calc(8.5rem+env(safe-area-inset-bottom))] right-4 z-30 rounded-full bg-amber-500 px-2.5 py-1 text-xs font-semibold text-white shadow md:bottom-24 md:right-6" role="status">
+          {pending} bekliyor
+        </span>
       )}
       <CaptureModal open={captureOpen} onClose={() => setCaptureOpen(false)} />
 
@@ -406,23 +462,13 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Aklına geleni hemen yaz: görev gelen kutusuna düşer, sabah planında önüne gelir. */
+/** Aklına geleni hemen yaz: gelen kutusuna düşer, sonra göreve çevrilir. */
 function CaptureModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const projects = useApi<ProjectStats[]>(open ? "/api/projects" : null);
   return (
-    <Modal open={open} onClose={onClose} title="Hızlı ekle">
-      <QuickAdd
-        autoFocus
-        projects={projects.data ?? []}
-        onAdded={(t) => {
-          toast(`"${t.title}" eklendi`, "success");
-          emitChanged();
-          onClose();
-        }}
-      />
+    <Modal open={open} onClose={onClose} title="Hızlı yakala">
+      <CaptureForm onDone={onClose} />
       <p className="muted mt-3 text-xs">
-        <b>yarın</b>, <b>cuma</b>, <b>15.10</b> · <b>45dk</b>, <b>2s</b> · <b>!1</b>–<b>!4</b> öncelik · <b>#proje</b> ·{" "}
-        <b>her gün/hafta/ay</b>. Tarih vermezsen sabah planında karşına çıkar.
+        Yazdığın her şey önce Gelen kutusuna düşer. <b>yarın akşam</b>, <b>cuma</b>, <b>15.10</b> · <b>45dk</b>, <b>2 saat</b> · <b>!1</b>–<b>!4</b> · <b>#proje</b> · <b>esma ile</b>.
       </p>
     </Modal>
   );
