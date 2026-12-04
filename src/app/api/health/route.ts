@@ -27,6 +27,7 @@ export async function GET(req: Request) {
   }
 
   let google: { user?: string | null; status: string; lastSync: string | null }[] = [];
+  let connections: { user?: string | null; service: string; status: string; lastSync: string | null; lastError: string | null }[] = [];
   let cron = null;
   let tick = null;
   if (db.ok) {
@@ -38,6 +39,18 @@ export async function GET(req: Request) {
     const state = (r: GRow) => (r.connected ? "connected" : r.needs_reconnect ? "needs_reconnect" : "not_connected");
     google = rows.map((r) => ({ ...(all_users ? { user: r.username } : {}), status: state(r), lastSync: r.last_sync }));
     if (!rows.length && userId) google = [{ status: "not_connected", lastSync: null }];
+    const conns = await all<{ username: string | null; service: string; last_sync_ms: number | null; last_error: string | null }>(
+      `SELECT u.username, c.service, c.last_sync_ms, c.last_error FROM connections c LEFT JOIN users u ON u.id = c.user_id
+       ${userId ? "WHERE c.user_id = ?" : ""} ORDER BY c.user_id, c.service`,
+      userId ? [userId] : [],
+    );
+    connections = conns.map((c) => ({
+      ...(all_users ? { user: c.username } : {}),
+      service: c.service,
+      status: c.last_error ? "error" : c.last_sync_ms ? "ok" : "pending",
+      lastSync: c.last_sync_ms ? new Date(Number(c.last_sync_ms)).toISOString() : null,
+      lastError: c.last_error,
+    }));
     [cron, tick] = await Promise.all([lastRun("last_cron"), lastRun("last_tick")]);
   }
   const ok = db.ok && google.every((g) => g.status !== "needs_reconnect");
@@ -47,6 +60,7 @@ export async function GET(req: Request) {
       at: new Date().toISOString(),
       db,
       google,
+      connections,
       lastCron: cron?.at ?? null,
       lastTick: tick?.at ?? null,
       sessionConfigured: Boolean(sessionSecret()),

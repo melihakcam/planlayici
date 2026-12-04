@@ -153,6 +153,16 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <h1 className="text-2xl font-bold tracking-tight">Ayarlar</h1>
 
+      <a href="/baglantilar" className="card flex items-center gap-3 hover:bg-black/5">
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15">
+          <Link2 size={20} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Bağlantılar</span>
+          <span className="muted block text-xs">Gmail, Drive, Notion, ClickUp ve Slack&apos;ten işleri otomatik al.</span>
+        </span>
+      </a>
+
       {/* Google Takvim */}
       <section className="card space-y-4">
         <div className="flex items-center gap-3">

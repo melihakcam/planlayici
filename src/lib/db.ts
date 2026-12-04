@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 16;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -216,6 +216,35 @@ const MIGRATIONS: Record<number, string> = {
     ALTER TABLE events ADD COLUMN IF NOT EXISTS auto_plan INTEGER NOT NULL DEFAULT 0;
     UPDATE events SET auto_plan = 1 WHERE auto_plan = 0 AND task_id IS NOT NULL AND description LIKE '%Planlayıcı tarafından otomatik planlandı.%';
     CREATE INDEX IF NOT EXISTS idx_events_auto_plan ON events(user_id, end_ms) WHERE auto_plan = 1 AND deleted = 0;
+  `,
+  // faz5 için ayrılmıştır
+  14: "SELECT 1",
+  // faz6 için ayrılmıştır
+  15: "SELECT 1",
+  // Bağlantılar (Gmail, Drive, Notion, ClickUp, Slack): şifreli kimlik bilgisi, imleç ve alınan öğelerin kaydı
+  16: `
+    CREATE TABLE IF NOT EXISTS connections (
+      user_id TEXT NOT NULL,
+      service TEXT NOT NULL,
+      credentials TEXT NOT NULL,
+      config TEXT NOT NULL DEFAULT '{}',
+      cursor TEXT,
+      last_sync_ms BIGINT,
+      last_attempt_ms BIGINT,
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, service)
+    );
+    CREATE TABLE IF NOT EXISTS connector_items (
+      user_id TEXT NOT NULL,
+      service TEXT NOT NULL,
+      external_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      local_id TEXT,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, service, external_id)
+    );
+    ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS url TEXT;
   `,
   // Gelen kutusu: yakalanan her şey önce buraya düşer; görevde enerji etiketi
   11: `

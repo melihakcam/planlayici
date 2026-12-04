@@ -133,6 +133,7 @@ Uygulama internette çalışır; telefondan ve bilgisayardan aynı verilere eri�
    | `APP_TIMEZONE` | `Europe/Istanbul` |
    | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google anahtarları (Bölüm 2) |
    | `CRON_SECRET` | Rastgele uzun bir metin |
+   | `CONNECTOR_KEY` | Bağlantı anahtarlarını şifreleyen uzun rastgele metin (Bölüm 4) |
 
 4. Değişkenlerin geçerli olması için tekrar yayınlayın: `npx vercel --prod`
 5. Google Cloud Console → Credentials → OAuth istemciniz → şunları **ekleyin**:
@@ -144,7 +145,41 @@ Adresi telefonda açın, kullanıcı adı ve şifrenizle girin ve ana ekrana ekl
 - **iPhone (Safari):** Paylaş → **Ana Ekrana Ekle**
 - **Android (Chrome):** ⋮ menüsü → **Ana ekrana ekle**
 
-## 4. Teknik notlar
+## 4. Bağlantılar (Gmail, Drive, Notion, ClickUp, Slack)
+
+**Bağlantılar** sayfasından (kenar menü ya da Ayarlar) her servisi ayrı ayrı bağlarsın. İşler 5 dakikalık zamanlayıcıyla (`/api/tick`) en çok 15 dakikada bir, bağlantı başına en fazla 50 öğe olarak alınır. Aynı öğe iki kez gelmez. Bir servisin hatası ötekini etkilemez; durum Bağlantılar sayfasında ve `/api/health` içinde (`connections`) görünür. Anahtarlar veritabanında AES-256-GCM ile şifreli tutulur.
+
+**Önce:** `CONNECTOR_KEY` ortam değişkenini tanımla (Vercel'de de): uzun rastgele bir metin, ör. `openssl rand -hex 32`. Tanımlı değilse hiçbir bağlantı kurulamaz.
+
+### Gmail
+1. Bölüm 2'deki Google projesinde **APIs & Services → Library → Gmail API** → Enable.
+2. **Google Auth Platform → Data Access → Add or remove scopes** → `.../auth/gmail.readonly` ekle.
+3. Uygulamada **Bağlantılar → Gmail'i bağla**. İzin yalnızca bu düğmeye basınca istenir.
+4. Bir postayı **yıldızla** ya da **Planlayıcı** etiketi ekle (etiket adı Bağlantılar'dan değiştirilebilir). Son 14 günün postaları taranır; yalnızca konu, gönderen ve bağlantı alınır, gövde saklanmaz.
+
+### Google Drive
+1. **APIs & Services → Library → Google Drive API** → Enable; scopes bölümüne `.../auth/drive.metadata.readonly` ekle.
+2. **Bağlantılar → Google Drive'ı bağla.** Seninle yeni paylaşılan ya da güncellenen dosyalar gelen kutusuna düşer. (Sana atanan yorumlar geniş izin gerektirdiği için alınmaz.)
+
+> **“Google bu uygulamayı doğrulamadı” uyarısı:** Gmail ve Drive “kısıtlı/hassas” izinlerdir. Uygulama doğrulanmadığı için Google uyarı gösterir: **Gelişmiş → Planlayıcı'ya git (güvenli değil)**. Kendi uygulaman olduğu için sorun yok. “Testing” modunda yalnızca **Audience → Test users** listesindeki hesaplar bağlanabilir (kendi e-postanı ekle) ve izin 7 günde bir düşer.
+
+### Notion
+1. https://www.notion.so/profile/integrations → **New integration** → türü **Internal** → kaydet → **Internal Integration Secret**'ı kopyala (`secret_…` ya da `ntn_…`).
+2. İzlemek istediğin veritabanı sayfasında sağ üst **•••** → **Connections** → oluşturduğun entegrasyonu ekle. Paylaşmazsan Notion hiçbir şey döndürmez.
+3. Veritabanını tam sayfa aç, adres çubuğundaki bağlantıyı kopyala.
+4. **Bağlantılar → Notion**: anahtarı ve bağlantıyı yapıştır. Oluşturulan/düzenlenen sayfalar **görev** olur; ilk tarih sütunu son tarih yapılır.
+
+### ClickUp
+1. ClickUp'ta sol alt profil resmi → **Settings → Apps → API Token → Generate** (`pk_…`).
+2. **Bağlantılar → ClickUp**'a yapıştır. Sana atanan açık işler görev olur; sonraki eşitlemelerde başlık ve tarih güncellenir, ClickUp'ta kapanan iş burada biter.
+
+### Slack
+1. https://api.slack.com/apps → **Create New App → From scratch**, çalışma alanını seç.
+2. **OAuth & Permissions → User Token Scopes** altına `stars:read` ve yedek için `reactions:read` ekle → **Install to Workspace**.
+3. **User OAuth Token**'ı (`xoxp-…`) kopyala, **Bağlantılar → Slack**'e yapıştır.
+4. Yöntem: önce Kaydedilenler (Saved items, `stars.list`) denenir. Slack bunu belirtece kapatmışsa mesaja **:pushpin:** tepkisi verdiğin mesajlar alınır. Metin en fazla 300 karakter ve bağlantı saklanır.
+
+## 5. Teknik notlar
 - **Teknoloji:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, FullCalendar 6, PostgreSQL
 - **Veritabanı:** `DATABASE_URL` tanımlıysa PostgreSQL'e (Supabase) bağlanır. Boşsa bilgisayarda kurulum gerektirmeyen yerel PostgreSQL (PGlite, `data/pglite`) kullanılır.
 - **Saat dilimi:** Sunucu hesapları `APP_TIMEZONE` ile yapılır (varsayılan `Europe/Istanbul`); Vercel'in UTC sunucularında da doğru çalışır.
