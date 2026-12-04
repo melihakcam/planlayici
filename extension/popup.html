@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <style>
+    body { width: 320px; margin: 0; padding: 12px; font: 14px system-ui, sans-serif; color: #111827; }
+    h1 { font-size: 15px; margin: 0 0 8px; }
+    .page { background: #f3f4f6; border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+    .page b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .page span { display: block; color: #6b7280; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    textarea { width: 100%; box-sizing: border-box; min-height: 52px; padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 8px; font: inherit; resize: vertical; }
+    .row { display: flex; gap: 8px; margin-top: 8px; }
+    button { flex: 1; padding: 8px; border: 0; border-radius: 8px; font: inherit; cursor: pointer; background: #e5e7eb; }
+    button.primary { background: #4f46e5; color: #fff; }
+    button:disabled { opacity: .6; cursor: default; }
+    #result { margin-top: 10px; min-height: 1.2em; }
+    .sug { background: #eef2ff; border-radius: 8px; padding: 8px; margin-top: 6px; }
+    .ok { color: #15803d; } .err { color: #b91c1c; }
+    a { color: #4f46e5; }
+  </style>
+</head>
+<body>
+  <h1>Planlayıcı'ya gönder</h1>
+  <div class="page"><b id="title">…</b><span id="url"></span></div>
+  <textarea id="note" placeholder="İstersen bir not ekle (ör. yarın 15:00 ara)"></textarea>
+  <div class="row">
+    <button id="inbox" class="primary">Gelen kutusu</button>
+    <button id="task">Görev yap</button>
+  </div>
+  <div id="result" role="status"></div>
+  <p><a href="#" id="settings">Eklenti ayarları</a></p>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

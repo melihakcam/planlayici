@@ -61,10 +61,10 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 - [ ] Tüm bildirimler 5 dk'lık dış zamanlayıcı (tick) üzerinden; sessiz saatler, bildirim türlerini açma/kapama
 
 ## Faz 6: Her yerden yakalama
-- [ ] Akıllı link işleme: paylaşılan linkin başlığını oku; içinde tarih / son gün varsa (anket, form, etkinlik) görevi ya da takvim etkinliğini hazır doldur, tek dokunuşla onayla
-- [ ] Telefonda Paylaş menüsü (WhatsApp dahil: mesaja uzun bas, Paylaş, Planlayıcı)
-- [ ] Chrome eklentisi: sayfayı ya da seçili yazıyı gelen kutusuna / takvime gönder (WhatsApp Web için de çalışır)
-- [ ] (İsteğe bağlı) Yer imi düğmesi
+- [x] Akıllı link işleme: paylaşılan linkin başlığını oku; içinde tarih / son gün varsa (anket, form, etkinlik) görevi ya da takvim etkinliğini hazır doldur, tek dokunuşla onayla
+- [x] Telefonda Paylaş menüsü (WhatsApp dahil: mesaja uzun bas, Paylaş, Planlayıcı)
+- [x] Chrome eklentisi: sayfayı ya da seçili yazıyı gelen kutusuna / takvime gönder (WhatsApp Web için de çalışır)
+- [x] (İsteğe bağlı) Yer imi düğmesi
 
 ## Faz 7: Bağlantılar (ücretsiz API'ler, tek "Bağlantılar" sayfası)
 - [x] Gmail: yalnızca "Planlayıcı" etiketli ya da yıldızlı postalar gelen kutusuna düşer

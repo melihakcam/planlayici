@@ -4,6 +4,7 @@ import { Bell, Download, ExternalLink, Layers, Link2, LogOut, Plus, RefreshCw, T
 import { useEffect, useState } from "react";
 import { emitChanged, toast } from "@/components/toast";
 import { api, useApi, WEEKDAYS_SHORT } from "@/lib/client";
+import CaptureCard from "@/components/CaptureCard";
 import PushCard from "@/components/PushCard";
 import type { CalendarRow } from "@/lib/types";
 
@@ -444,6 +445,8 @@ export default function SettingsPage() {
           <PushCard notify={form.notify} onChange={(notify) => set({ notify })} />
 
           <AccountsCard />
+
+          <CaptureCard />
 
           {/* Pomodoro */}
           <section className="card space-y-4">

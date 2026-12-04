@@ -146,6 +146,24 @@ CREATE TABLE IF NOT EXISTS journal (
 
 /** Gelecekteki şema değişiklikleri buraya sürüm sırasıyla eklenir. */
 const MIGRATIONS: Record<number, string> = {
+  // faz5 için ayrıldı
+  14: "SELECT 1",
+  // Her yerden yakalama: kişisel yakalama anahtarları (yalnızca özet saklanır), gelen kutusunda bağlantı ve link bilgisi
+  15: `
+    CREATE TABLE IF NOT EXISTS capture_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      prefix TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_capture_tokens_user ON capture_tokens(user_id);
+    ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS url TEXT;
+    ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS info TEXT;
+    CREATE INDEX IF NOT EXISTS idx_inbox_source ON inbox_items(user_id, source, created_at);
+  `,
   // Güvenlik ve kişiye özel gün planı: oturum sürümü, hesap kotası, giriş denemeleri, görev-gün tablosu.
   // tasks.planned_date / top_date sütunları korunur ama artık kullanılmaz; değerler task_day'e kopyalanır.
   10: `
@@ -217,10 +235,6 @@ const MIGRATIONS: Record<number, string> = {
     UPDATE events SET auto_plan = 1 WHERE auto_plan = 0 AND task_id IS NOT NULL AND description LIKE '%Planlayıcı tarafından otomatik planlandı.%';
     CREATE INDEX IF NOT EXISTS idx_events_auto_plan ON events(user_id, end_ms) WHERE auto_plan = 1 AND deleted = 0;
   `,
-  // faz5 için ayrılmıştır
-  14: "SELECT 1",
-  // faz6 için ayrılmıştır
-  15: "SELECT 1",
   // Bağlantılar (Gmail, Drive, Notion, ClickUp, Slack): şifreli kimlik bilgisi, imleç ve alınan öğelerin kaydı
   16: `
     CREATE TABLE IF NOT EXISTS connections (

@@ -1,11 +1,12 @@
 "use client";
 
-import { Archive, CalendarClock, Check, Clock, Flag, Inbox, Timer, User, Zap } from "lucide-react";
+import { Archive, CalendarClock, CalendarPlus, Check, Clock, ExternalLink, Flag, Inbox, Plus, Timer, User, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { emitChanged, onChanged, toast } from "@/components/toast";
-import { api, relDay, useApi } from "@/lib/client";
+import { addDays, api, relDay, useApi, ymd } from "@/lib/client";
 import { onPending, pendingCount } from "@/lib/capture";
 import type { InboxItem } from "@/lib/inbox";
+import { suggest, type Suggestion } from "@/lib/oneri";
 import { parseTask, type ParsedTask } from "@/lib/parse";
 import { PRIORITY_LABEL, type Project, type Task, type TimePref } from "@/lib/types";
 import type { User as UserT } from "@/lib/users";
@@ -78,6 +79,35 @@ export default function InboxPage() {
     }
   };
 
+  /** Öneriyi onayla: görev ya da takvim etkinliği olarak ekle (metinden gelen görev önerisi eski "Görev yap" akışını kullanır). */
+  const accept = async (it: InboxItem, sg: Suggestion) => {
+    if (sg.from === "metin" && sg.kind === "gorev") return toTask(it);
+    setBusy(it.id);
+    try {
+      if (sg.kind === "etkinlik" && sg.date) {
+        const base = { title: sg.title, description: it.url ?? "" };
+        if (sg.time) {
+          const start = new Date(`${sg.date}T${sg.time}:00`);
+          await api("/api/events", { body: { ...base, start: start.toISOString(), end: new Date(start.getTime() + (sg.durationMin ?? 60) * 60_000).toISOString() } });
+        } else {
+          await api("/api/events", { body: { ...base, allDay: true, start: sg.date, end: ymd(addDays(new Date(`${sg.date}T00:00:00`), 1)) } });
+        }
+        await done(it.id);
+        toast(`"${sg.title}" takvime eklendi`, "success");
+      } else {
+        const task = await api<Task>("/api/tasks", {
+          body: { title: sg.title, due: sg.date, priority: 4, duration_min: sg.durationMin ?? 30, notes: it.url ?? undefined },
+        });
+        await done(it.id);
+        toast(`"${task.title}" göreve çevrildi`, "success");
+      }
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const archive = async (it: InboxItem) => {
     setBusy(it.id);
     try {
@@ -111,14 +141,23 @@ export default function InboxPage() {
       <ul className="space-y-3">
         {list.map((it) => {
           const p = parseTask(it.text);
+          const sg = suggest(it.text, it.info);
           const confident = Boolean(p.due || p.duration);
           return (
             <li key={it.id} className="panel rounded-2xl border p-4">
               <p className="font-medium">{it.text}</p>
-              {it.url && /^https:\/\//.test(it.url) && (
-                <a href={it.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs underline muted">
-                  Kaynağı aç ({SOURCE_NAME[it.source] ?? it.source})
+              {it.url && /^https?:\/\//.test(it.url) && (
+                <a href={it.url} target="_blank" rel="noopener noreferrer" className="muted mt-0.5 flex items-center gap-1 break-all text-xs underline">
+                  <ExternalLink size={12} aria-hidden /> {SOURCE_NAME[it.source] ? `Kaynağı aç (${SOURCE_NAME[it.source]})` : it.info?.host || it.url}
                 </a>
+              )}
+              {sg && (
+                <div className="mt-2 flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 text-sm dark:bg-brand-500/15">
+                  <span className="min-w-0 flex-1 break-words">{sg.label}</span>
+                  <button className="btn-primary shrink-0" disabled={busy === it.id} onClick={() => accept(it, sg)}>
+                    {sg.kind === "etkinlik" ? <CalendarPlus size={16} aria-hidden /> : <Plus size={16} aria-hidden />} Ekle
+                  </button>
+                </div>
               )}
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                 {p.due && <span className="chip bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-100"><CalendarClock size={12} aria-hidden /> {relDay(p.due)}</span>}
