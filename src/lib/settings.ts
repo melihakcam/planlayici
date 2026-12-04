@@ -34,6 +34,11 @@ export type Settings = {
   jobBlock: { days: string; start: string; end: string } | null;
   /** "Güne başla"dan sonra planlanan uyanıklık süresi (saat) */
   wakeHours: number;
+  /**
+   * Planlama modu: "oneri" (varsayılan) önerir, sen onaylarsın; "otomatik" planı kendisi kurar/günceller,
+   * her değişikliği bildirir ve 24 saat boyunca tek dokunuşla geri almana izin verir.
+   */
+  planMode: "oneri" | "otomatik";
   /** Telefon bildirimleri */
   notify: {
     /** Çalışma oturumu başlarken */
@@ -46,6 +51,20 @@ export type Settings = {
     deadlines: boolean;
     /** "Yarını planla" hatırlatma saati ("" = kapalı) */
     planTime: string;
+    /** Sabah özeti (Güne başla'dan sonra) */
+    morning: boolean;
+    /** Gün içi durum: iki saat (özne gün başladıktan en az 1 saat sonra), boş = kapalı */
+    status: boolean;
+    statusTimes: [string, string];
+    /** Akşam özeti ve saati */
+    evening: boolean;
+    eveningTime: string;
+    /** Otomatik planlanan blok bitince "Bitti / Yarım / Yapmadım" */
+    blockEnd: boolean;
+    /** Sessiz saatler; gün başlatılmış ve sürüyorsa (düzensiz uyku) uyanık sayılır, bildirim gelir */
+    quiet: { from: string; to: string } | null;
+    /** Güne başla basılmadıysa özet ve plan bildirimlerinin başlayabileceği en geç saat */
+    latestWake: string;
   };
 };
 
@@ -72,8 +91,51 @@ export const DEFAULT_SETTINGS: Settings = {
   examWeeks: [],
   jobBlock: null,
   wakeHours: 16,
-  notify: { sessions: true, classesMin: 10, eventsMin: 10, deadlines: true, planTime: "22:15" },
+  planMode: "oneri",
+  notify: {
+    sessions: true,
+    classesMin: 10,
+    eventsMin: 10,
+    deadlines: true,
+    planTime: "21:30",
+    morning: true,
+    status: true,
+    statusTimes: ["13:00", "17:00"],
+    evening: true,
+    eveningTime: "21:00",
+    blockEnd: true,
+    quiet: { from: "00:30", to: "07:30" },
+    latestWake: "11:00",
+  },
 };
+
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const hmOr = (v: unknown, d: string) => (typeof v === "string" && HM.test(v) ? v : d);
+const flag = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
+const int = (v: unknown, d: number, max: number) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(0, Math.round(Number(v)))) : d);
+
+/** Bildirim ayarlarını varsayılanlarla birleştirir ve doğrular (eski kayıtlarda yeni alanlar yoktur). */
+export function normalizeNotify(raw: unknown): Settings["notify"] {
+  const d = DEFAULT_SETTINGS.notify;
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const q = r.quiet === null ? null : r.quiet && typeof r.quiet === "object" ? (r.quiet as Record<string, unknown>) : undefined;
+  const st = Array.isArray(r.statusTimes) ? r.statusTimes : [];
+  return {
+    sessions: flag(r.sessions, d.sessions),
+    classesMin: int(r.classesMin, d.classesMin, 120),
+    eventsMin: int(r.eventsMin, d.eventsMin, 1440),
+    deadlines: flag(r.deadlines, d.deadlines),
+    planTime: r.planTime === "" ? "" : hmOr(r.planTime, d.planTime),
+    morning: flag(r.morning, d.morning),
+    status: flag(r.status, d.status),
+    statusTimes: [hmOr(st[0], d.statusTimes[0]), hmOr(st[1], d.statusTimes[1])],
+    evening: flag(r.evening, d.evening),
+    eveningTime: hmOr(r.eveningTime, d.eveningTime),
+    blockEnd: flag(r.blockEnd, d.blockEnd),
+    quiet: q === null ? null : q === undefined ? d.quiet : { from: hmOr(q.from, d.quiet!.from), to: hmOr(q.to, d.quiet!.to) },
+    latestWake: hmOr(r.latestWake, d.latestWake),
+  };
+}
 
 /** Bir günün planlama penceresi; o gün planlanmayacaksa null. */
 export function dayWindow(s: Settings, weekday: number): { start: string; end: string } | null {
@@ -90,12 +152,17 @@ export async function getSettings(): Promise<Settings> {
   }
   // Saat dilimi sunucu ortamından gelir (APP_TIMEZONE); sunucu hesaplarıyla tutarlı kalmalı.
   out.timeZone = DEFAULT_SETTINGS.timeZone;
+  out.notify = normalizeNotify(out.notify);
+  if (out.planMode !== "otomatik") out.planMode = "oneri";
   return out as Settings;
 }
 
 export async function saveSettings(patch: Partial<Settings>) {
+  const clean: Partial<Settings> = { ...patch };
+  if (clean.notify !== undefined) clean.notify = normalizeNotify(clean.notify);
+  if (clean.planMode !== undefined && clean.planMode !== "otomatik" && clean.planMode !== "oneri") throw new Error("Geçersiz planlama modu");
   await batch(
-    Object.entries(patch)
+    Object.entries(clean)
       .filter(([k, v]) => k in DEFAULT_SETTINGS && v !== undefined)
       .map(([k, v]) => ({
         sql: "INSERT INTO settings (user_id, key, value) VALUES (@me, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value",

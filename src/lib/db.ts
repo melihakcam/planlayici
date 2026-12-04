@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -147,6 +147,7 @@ CREATE TABLE IF NOT EXISTS journal (
 /** Gelecekteki şema değişiklikleri buraya sürüm sırasıyla eklenir. */
 const MIGRATIONS: Record<number, string> = {
   // faz5 için ayrıldı
+  // Ayrılmış: hiçbir sürümde kullanılmadı (Faz 5 şeması 17 numarada)
   14: "SELECT 1",
   // Her yerden yakalama: kişisel yakalama anahtarları (yalnızca özet saklanır), gelen kutusunda bağlantı ve link bilgisi
   15: `
@@ -259,6 +260,36 @@ const MIGRATIONS: Record<number, string> = {
       PRIMARY KEY (user_id, service, external_id)
     );
     ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS url TEXT;
+  `,
+  // Otomatik plan: geri alma görüntüleri (24 saat) ve günün özetleri (sabah / gün içi / akşam)
+  17: `
+    CREATE TABLE IF NOT EXISTS plan_undo (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      label TEXT NOT NULL,
+      snapshot TEXT NOT NULL,
+      created_ms BIGINT NOT NULL,
+      expires_ms BIGINT NOT NULL,
+      used_ms BIGINT
+    );
+    CREATE INDEX IF NOT EXISTS idx_plan_undo_user ON plan_undo(user_id, created_ms);
+    CREATE TABLE IF NOT EXISTS briefs (
+      user_id TEXT NOT NULL,
+      date TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      content TEXT NOT NULL,
+      created_ms BIGINT NOT NULL,
+      PRIMARY KEY (user_id, date, kind)
+    );
+    CREATE INDEX IF NOT EXISTS idx_briefs_user ON briefs(user_id, created_ms);
+    -- Geri alınan otomatik yeniden planın blokları: otomatik mod bunları bir daha kendiliğinden taşımaz
+    CREATE TABLE IF NOT EXISTS plan_hold (
+      user_id TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      created_ms BIGINT NOT NULL,
+      PRIMARY KEY (user_id, event_id)
+    );
   `,
   // Gelen kutusu: yakalanan her şey önce buraya düşer; görevde enerji etiketi
   11: `

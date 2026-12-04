@@ -1,5 +1,6 @@
 import { closingDate, closingFor, saveClosingNote } from "@/lib/analiz";
 import { body, json, route } from "@/lib/http";
+import { generateBrief } from "@/lib/ozet";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +10,9 @@ export const GET = route(async (req) => json(await closingFor(await closingDate(
 /** { date?, note } → tek satır kapanış notu. */
 export const PUT = route(async (req) => {
   const b = await body<{ date?: string; note?: string }>(req);
-  await saveClosingNote(await closingDate(b.date), String(b.note ?? ""));
+  const date = await closingDate(b.date);
+  await saveClosingNote(date, String(b.note ?? ""));
+  // Gün kapanınca akşam özeti de güncellenir (bildirim tick'ten gider)
+  await generateBrief("aksam", Date.now(), date).catch((e) => console.error("[özet]", e));
   return json({ ok: true });
 });

@@ -1,7 +1,9 @@
-import { addDays, all, get, nowIso, run, runAs, uid, ymd } from "./db";
+import { addDays, all, get, nowIso, parseYmd, run, runAs, uid, ymd } from "./db";
 import { createEvent, deleteEvent, listEvents } from "./events";
 import { adjustEstimate } from "./engine/calibration";
 import { buildProposal, type MissedBlock, type ReplanProposal } from "./engine/replan";
+import { emptySnapshot, replanLabel, type BlockSnap } from "./engine/undo";
+import { saveUndo } from "./undo";
 import { ceilStep, clipToHourWindows, inHourWindows, MIN, planningWindows, skeletonBusy, STEP, subtractBusy, type Slot } from "./engine/window";
 import { listCourses } from "./courses";
 import { dayStatesBetween, subjectiveDate } from "./gun";
@@ -91,6 +93,8 @@ export type PlanOptions = {
    * Yeniden plan önerisi bu blokları zaten kayan iş olarak ele aldığından kapatır.
    */
   countUnansweredPast?: boolean;
+  /** "En önemli / bugüne ayrılmış" sıralamasında bugün yerine kullanılacak tarih (ör. yarının planı için yarın) */
+  rankDate?: string;
 };
 
 /** Planlayıcının yerleştirdiği görev bloğunu takvime yazar. */
@@ -107,6 +111,31 @@ async function createPlannedBlock(t: { id: string; title: string; notes: string;
     reminderMin,
     auto: true,
   });
+}
+
+/**
+ * Önerilen blokları takvime yazar (planlayıcının kendi bloğu olarak işaretlenir). Görev görünür, bitmemiş ve
+ * kullanıcının planına girmiyorsa o blok atlanır. Dönen id'ler geri alma görüntüsü içindir.
+ */
+export async function placeBlocks(creates: { taskId: string; start: number; end: number; part?: string }[], reminderMin: number) {
+  const ids: string[] = [];
+  const planned: PlannedBlock[] = [];
+  const first = new Map<string, string>();
+  for (const c of creates) {
+    const t = await get<{ id: string; title: string; notes: string; priority: number }>(
+      `SELECT t.id, t.title, t.notes, t.priority FROM tasks t WHERE t.id = ? AND t.status = 'todo' AND ${VISIBLE} AND ${ASSIGNED_TO_ME}`,
+      [c.taskId],
+    );
+    if (!t) continue;
+    const ev = await createPlannedBlock(t, c.start, c.end, c.part, reminderMin);
+    ids.push(ev.id);
+    if (!first.has(t.id)) first.set(t.id, ev.id);
+    planned.push({ taskId: t.id, title: t.title, start: new Date(c.start).toISOString(), end: new Date(c.end).toISOString(), late: false, part: c.part });
+  }
+  for (const [taskId, eventId] of first) {
+    await run("UPDATE tasks SET event_id = ? WHERE id = ? AND (user_id = @me OR project_id IN (SELECT id FROM projects WHERE shared = 1))", [eventId, taskId]);
+  }
+  return { ids, planned };
 }
 
 /**
@@ -156,7 +185,8 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
   // Süre, kategorideki geçmiş sapmaya göre düzeltilir (ör. tahminler genelde %30 az geliyorsa x1.3).
   const needMin = (t: Task & { cat_area?: string | null }) => adjustEstimate(t.duration_min, insight.multiplierFor(t.cat_area ?? "genel"));
   tasks = tasks.filter((t) => !parents.has(t.id) && needMin(t) - Number(t.scheduled) >= 5);
-  const rank = (t: Task) => (t.top_date === today ? 0 : t.planned_date && t.planned_date <= today ? 1 : 2);
+  const rankDay = opts.rankDate ?? today;
+  const rank = (t: Task) => (t.top_date === rankDay ? 0 : t.planned_date && t.planned_date <= rankDay ? 1 : 2);
   tasks.sort(
     (a, b) =>
       rank(a) - rank(b) ||
@@ -274,8 +304,10 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
  * Kayan işler: son 7 günde bitiş saati geçmiş, yanıtlanmamış (ya da yarım/yapılmadı denmiş) bloğu olan
  * ve kalan süresi hâlâ takvimde karşılanmamış görevler. Tamamlanan bloklar kayma sayılmaz.
  */
-export async function findSlipped(): Promise<{ missed: MissedBlock[]; taskIds: string[] }> {
+export async function findSlipped(minAgeMs = 0, skipHeld = false): Promise<{ missed: MissedBlock[]; taskIds: string[] }> {
   const now = Date.now();
+  // minAgeMs: yalnızca bitişi bu kadar süre önce geçmiş bloklar (otomatik modda, kullanıcıya yanıt vermesi için süre tanır)
+  const cutoff = now - minAgeMs;
   const rows = await all<{
     event_id: string;
     task_id: string;
@@ -295,8 +327,9 @@ export async function findSlipped(): Promise<{ missed: MissedBlock[]; taskIds: s
        LEFT JOIN block_outcomes o ON o.event_id = e.id AND o.user_id = @me
      WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND ${VISIBLE} AND e.end_ms < ? AND e.end_ms > ?
        AND (o.outcome IS NULL OR o.outcome IN ('skipped', 'partial'))
+       AND (? = 0 OR NOT EXISTS (SELECT 1 FROM plan_hold h WHERE h.event_id = e.id AND h.user_id = @me))
      ORDER BY e.start_ms`,
-    [now, now, now - 7 * 864e5],
+    [now, cutoff, now - 7 * 864e5, skipHeld ? 1 : 0],
   );
   if (!rows.length) return { missed: [], taskIds: [] };
   const insight = await getInsight();
@@ -320,8 +353,8 @@ export type CatchUpProposal = ReplanProposal & { unplanned: PlanResult["unplanne
  * Gün kaydığında yeniden plan ÖNERİSİ: hiçbir şeyi değiştirmez; hangi işin nereye taşınacağını hesaplar.
  * Dönen `drops` ve `creates` listeleri, kullanıcı onaylarsa applyCatchUp'a aynen geri verilir.
  */
-export async function catchUpProposal(): Promise<CatchUpProposal> {
-  const { missed, taskIds } = await findSlipped();
+export async function catchUpProposal(minAgeMs = 0, skipHeld = false): Promise<CatchUpProposal> {
+  const { missed, taskIds } = await findSlipped(minAgeMs, skipHeld);
   if (!missed.length) return { items: [], drops: [], creates: [], moved: 0, unplanned: [] };
   const r = await autoPlan({ taskIds, dryRun: true, countUnansweredPast: false });
   return { ...buildProposal(missed, r.planned, r.unplanned), unplanned: r.unplanned };
@@ -344,9 +377,12 @@ const GRACE_MS = 10 * MIN;
  * (kayan iş listesi değişmiş, blok geçmişte kalmış ya da boşlukta yer kalmamış) ProposalChanged fırlatılır;
  * hiçbir şey yazılmaz.
  */
-export async function applyCatchUp(input: CatchUpPayload): Promise<{ planned: PlannedBlock[]; moved: number }> {
+export async function applyCatchUp(
+  input: CatchUpPayload,
+  opts: { minAgeMs?: number; undo?: boolean } = {},
+): Promise<{ planned: PlannedBlock[]; moved: number; undoId?: string; label?: string }> {
   const now = Date.now();
-  const { missed, taskIds } = await findSlipped();
+  const { missed, taskIds } = await findSlipped(opts.minAgeMs ?? 0, Boolean(opts.undo));
   const drops = [...new Set(input.drops ?? [])].sort();
   const open = missed.filter((m) => !m.hasOutcome);
   const freshDrops = open.map((m) => m.eventId).sort();
@@ -366,23 +402,49 @@ export async function applyCatchUp(input: CatchUpPayload): Promise<{ planned: Pl
     for (const c of creates) if (!slots.some((x) => x.start <= c.s && c.e <= x.end)) throw new ProposalChanged();
   }
 
+  // Geri alma görüntüsü: silinen blokların eski hâli, eklenen kayıtlar (yalnızca otomatik modda saklanır)
+  const snap = emptySnapshot("yenidenplan", "");
   const bumped = new Set<string>();
   for (const m of open) {
     const t = await get<{ energy: string | null }>("SELECT energy FROM tasks t WHERE t.id = ? AND " + VISIBLE, [m.taskId]);
-    await run(
+    const old = opts.undo
+      ? await get<{ title: string; description: string; location: string; calendar_id: string; color_id: string | null; reminder_min: number | null }>(
+          "SELECT title, description, location, calendar_id, color_id, reminder_min FROM events WHERE id = ? AND user_id = @me AND task_id IS NOT NULL",
+          [m.eventId],
+        )
+      : undefined;
+    const ins = await run(
       `INSERT INTO block_outcomes (id, user_id, event_id, task_id, planned_min, actual_min, estimate_min, outcome, energy, start_ms, created_at)
        VALUES (?, @me, ?, ?, ?, 0, 0, 'skipped', ?, ?, ?) ON CONFLICT (user_id, event_id) DO NOTHING`,
       [uid(), m.eventId, m.taskId, Math.max(5, Math.round((m.endMs - m.startMs) / MIN)), t?.energy ?? null, m.startMs, nowIso()],
     );
+    if (ins.changes) snap.outcomes.push(m.eventId);
     if (!bumped.has(m.taskId)) {
       bumped.add(m.taskId);
       await bumpPostponed(m.taskId);
+      snap.bumped.push(m.taskId);
     }
     try {
       await deleteEvent(m.eventId);
+      if (old) {
+        const b: BlockSnap = {
+          id: m.eventId,
+          taskId: m.taskId,
+          title: old.title,
+          description: old.description,
+          location: old.location,
+          startMs: m.startMs,
+          endMs: m.endMs,
+          calendarId: old.calendar_id,
+          colorId: old.color_id,
+          reminderMin: old.reminder_min,
+        };
+        snap.dropped.push(b);
+      }
     } catch {
       // Salt okunur takvimdeki bir blok taşınamaz; bağlantıyı koparıp yeniden planla.
       await run("UPDATE events SET task_id = NULL WHERE id = ?", [m.eventId]);
+      snap.detached.push({ id: m.eventId, taskId: m.taskId });
     }
   }
 
@@ -395,11 +457,35 @@ export async function applyCatchUp(input: CatchUpPayload): Promise<{ planned: Pl
     );
     if (!t) continue;
     const ev = await createPlannedBlock(t, c.s, c.e, c.part, s.reminderMin);
+    snap.created.push(ev.id);
     if (!first.has(t.id)) first.set(t.id, ev.id);
     planned.push({ taskId: t.id, title: t.title, start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), late: false, part: c.part });
   }
   for (const [taskId, eventId] of first) {
     await run("UPDATE tasks SET event_id = ? WHERE id = ? AND (user_id = @me OR project_id IN (SELECT id FROM projects WHERE shared = 1))", [eventId, taskId]);
   }
-  return { planned, moved: missed.length };
+  if (!opts.undo) return { planned, moved: missed.length };
+
+  const today = parseYmd(await subjectiveDate(now)).getTime();
+  const offsets = planned.map((p) => Math.round((parseYmd(ymd(new Date(p.start))).getTime() - today) / 864e5));
+  const titles = [...new Set(missed.map((m) => m.title))];
+  snap.label = replanLabel(titles, offsets);
+  return { planned, moved: missed.length, undoId: await saveUndo(snap), label: snap.label };
+}
+
+/**
+ * Otomatik mod: kayan işleri onay beklemeden yeniden planlar, geri alma görüntüsünü saklar.
+ * Yalnızca görev bloklarına dokunur (Google'daki diğer etkinlikler olduğu gibi kalır). Kayan iş yoksa null.
+ * Bitişi yeni geçmiş bloklar için `minAgeMs` kadar beklenir; kullanıcı Bitti/Yarım diyebilsin.
+ */
+export async function autoReplan(minAgeMs: number): Promise<{ undoId: string; label: string; moved: number } | null> {
+  const p = await catchUpProposal(minAgeMs, true);
+  if (!p.items.length) return null;
+  try {
+    const r = await applyCatchUp({ drops: p.drops, creates: p.creates }, { minAgeMs, undo: true });
+    return r.undoId ? { undoId: r.undoId, label: r.label ?? "Plan güncellendi", moved: r.moved } : null;
+  } catch (e) {
+    if (e instanceof ProposalChanged) return null; // sonraki tick'te yeniden denenir
+    throw e;
+  }
 }

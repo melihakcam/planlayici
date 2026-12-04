@@ -52,13 +52,13 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 - [x] Haftalık özet: proje başına saat, hedefin gerisinde kalanlar, sürekli kayan işler
 
 ## Faz 5: Otomatik plan, özetler, bildirim
-- [ ] Planlama modu (Ayarlar): **Otomatik kur + geri al** ya da **Öner, ben onaylayayım**
-- [ ] **Akşam: yarının planı (zorunlu adım)**: akşam bildirimi gelir, yarının planı kurulur; Güne başla deyince uyanma saatine göre kaydırılır
-- [ ] Sabah özeti: ders/iş saatleri, boş süre, en önemli 3 iş, en verimli saat, dikkat edilecekler (kural tabanlı cümleler)
-- [ ] Gün içi kısa durum (öğlen + ikindi): biten işler, plan ne kadar geride, ne kaydırıldı
-- [ ] Akşam özeti: biten / devreden, haftalık gidişat, yarın için öneri
-- [ ] Otomatik modda iş kayınca plan kendiliğinden yeniden kurulur, bildirim: "planın güncellendi, geri al"
-- [ ] Tüm bildirimler 5 dk'lık dış zamanlayıcı (tick) üzerinden; sessiz saatler, bildirim türlerini açma/kapama
+- [x] Planlama modu (Ayarlar): **Otomatik kur + geri al** ya da **Öner, ben onaylayayım**
+- [x] **Akşam: yarının planı (zorunlu adım)**: akşam bildirimi gelir, yarının planı kurulur; Güne başla deyince uyanma saatine göre kaydırılır
+- [x] Sabah özeti: ders/iş saatleri, boş süre, en önemli 3 iş, en verimli saat, dikkat edilecekler (kural tabanlı cümleler)
+- [x] Gün içi kısa durum (öğlen + ikindi): biten işler, plan ne kadar geride, ne kaydırıldı
+- [x] Akşam özeti: biten / devreden, haftalık gidişat, yarın için öneri
+- [x] Otomatik modda iş kayınca plan kendiliğinden yeniden kurulur, bildirim: "planın güncellendi, geri al"
+- [x] Tüm bildirimler 5 dk'lık dış zamanlayıcı (tick) üzerinden; sessiz saatler, bildirim türlerini açma/kapama
 
 ## Faz 6: Her yerden yakalama
 - [x] Akıllı link işleme: paylaşılan linkin başlığını oku; içinde tarih / son gün varsa (anket, form, etkinlik) görevi ya da takvim etkinliğini hazır doldur, tek dokunuşla onayla

@@ -1,6 +1,12 @@
 import webpush from "web-push";
 import { addDays, all, FIRST_USER_ID, get, me, nowIso, parseYmd, run, runAs, ymd } from "./db";
+import { notifyAllowed } from "./engine/notify";
+import { getDayState } from "./gun";
+import { generateBrief, getBrief, type BriefKey } from "./ozet";
+import { autoReplan } from "./scheduler";
 import { getSettings } from "./settings";
+import { pruneUndo } from "./undo";
+import { autoTomorrow } from "./yarin";
 import { ASSIGNED_TO_ME, VISIBLE } from "./visibility";
 import { listUsers } from "./users";
 
@@ -12,6 +18,14 @@ import { listUsers } from "./users";
 const M = 60_000;
 /** Zamanlayıcı gecikse bile kaçırılmasın diye geriye dönük bakılan süre */
 const LOOKBACK = 12 * M;
+/**
+ * Sessiz saat ya da "Güne başla'dan önce" kuralı yüzünden ertelenen özet/plan bildirimleri bu süre boyunca
+ * (izin çıkınca) gönderilebilir; anahtar sayesinde yine de bir kez gider.
+ */
+const WIDE_LOOKBACK = 3 * 60 * M;
+const STATUS_LOOKBACK = 90 * M;
+/** Otomatik yeniden plan: bitişi bu kadar önce geçmiş yanıtsız bloklar kayan iş sayılır (yanıt vermesi için süre) */
+const AUTO_GRACE = 90 * M;
 
 export const pushReady = () => Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY);
 
@@ -26,6 +40,8 @@ function configure() {
 type Sub = { endpoint: string; p256dh: string; auth: string };
 /** blockEventId doluysa bildirim "Bitti / Yarım / Yapmadım" düğmeleriyle gider (service worker sonucu kaydeder). */
 export type PushMessage = { title: string; body: string; url?: string; tag?: string; blockEventId?: string };
+/** strict: özet/plan/son tarih gibi (Güne başla'dan önce gitmez); değilse yalnızca sessiz saatlere uyar */
+type Queued = PushMessage & { key: string; strict: boolean; lookback?: number };
 
 export async function subscribe(s: { endpoint: string; keys: { p256dh: string; auth: string } }) {
   await run(
@@ -39,6 +55,7 @@ export const unsubscribe = (endpoint: string) => run("DELETE FROM push_subscript
 
 /** Geçerli kullanıcının kayıtlı cihazlarına gönderir; süresi dolmuş abonelikleri siler. */
 export async function sendToAll(msg: PushMessage) {
+  if (!pushReady()) return 0;
   configure();
   const subs = await all<Sub>("SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = @me");
   let sent = 0;
@@ -71,27 +88,35 @@ const at = (date: string, hhmm: string) => {
   d.setHours(h, m, 0, 0);
   return d.getTime();
 };
-const due = (t: number, now: number) => t <= now && t > now - LOOKBACK;
+const dueAt = (t: number, now: number, look = LOOKBACK) => t <= now && t > now - look;
 const hm = (ms: number) => new Date(ms).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+
+const tomorrowOf = (date: string) => ymd(addDays(parseYmd(date), 1));
+
+/** Bu anahtarla daha önce bildirim gönderildi mi? (gereksiz hesaplamayı önlemek için) */
+const sent = async (key: string) => Boolean(await get("SELECT 1 FROM push_log WHERE key = ?", [`${me()}:${key}`]));
 
 /** Tüm kullanıcılar için şu an gönderilmesi gereken bildirimleri yollar. */
 export async function tick(now = Date.now()) {
-  let due = 0;
+  let dueCount = 0;
   let sent = 0;
   // Hesap yoksa (ilk kurulum beklenirken) eski tek kullanıcılı verinin sahibi "owner" için çalışır.
   const users = await listUsers();
   for (const u of users.length ? users : [{ id: FIRST_USER_ID, username: FIRST_USER_ID }]) {
     try {
       const r = await runAs(u.id, () => tickUser(now));
-      due += r.due;
+      dueCount += r.due;
       sent += r.sent;
     } catch (e) {
       console.error("[tick]", u.username, (e as Error).message);
     }
   }
   // Eski gönderim kayıtlarını temizle
-  if (new Date(now).getMinutes() < 5) await run("DELETE FROM push_log WHERE sent_at < ?", [new Date(now - 3 * 864e5).toISOString()]);
-  return { due, sent };
+  if (new Date(now).getMinutes() < 5) {
+    await run("DELETE FROM push_log WHERE sent_at < ?", [new Date(now - 3 * 864e5).toISOString()]);
+    await pruneUndo(now);
+  }
+  return { due: dueCount, sent };
 }
 
 /** Geçerli kullanıcı için bildirimleri bulur ve yollar. */
@@ -100,7 +125,13 @@ async function tickUser(now: number) {
   const n = s.notify;
   const today = ymd(new Date(now));
   const tomorrow = ymd(addDays(new Date(now), 1));
-  const out: (PushMessage & { key: string })[] = [];
+  const out: Queued[] = [];
+  // Öznel gün: açık bir "Güne başla" kaydı varsa onun günü (gece yarısından sonra dün olabilir)
+  const day = await getDayState(now);
+  const dayDate = day?.date ?? today;
+  const planDate = tomorrowOf(dayDate);
+  const allow = (strict: boolean) => notifyAllowed({ now, quiet: n.quiet, latestWake: n.latestWake, day, wakeHours: s.wakeHours, strict });
+  const allowStrict = allow(true);
 
   // 1) Takvim: oturum başlangıcı, ders/kurs öncesi, diğer etkinlikler öncesi
   const events = await all<{
@@ -122,12 +153,13 @@ async function tickUser(now: number) {
     const isClass = e.calendar_id === "local:okul" || e.calendar_id === "local:kurs";
     const before = isSession ? (n.sessions ? 0 : -1) : isClass ? n.classesMin || -1 : n.eventsMin || -1;
     if (before < 0) continue;
-    if (!due(e.start_ms - before * M, now)) continue;
+    if (!dueAt(e.start_ms - before * M, now)) continue;
     const min = Math.round((e.end_ms - e.start_ms) / M);
     out.push(
       isSession
-        ? { key: `ev:${e.id}:${e.start_ms}`, title: `Oturum başladı: ${e.title}`, body: `${min} dakika odaklan. Bitince ${hm(e.end_ms)}'te mola.`, url: "/odak", tag: e.id }
+        ? { strict: false, key: `ev:${e.id}:${e.start_ms}`, title: `Oturum başladı: ${e.title}`, body: `${min} dakika odaklan. Bitince ${hm(e.end_ms)}'te mola.`, url: "/odak", tag: e.id }
         : {
+            strict: false,
             key: `ev:${e.id}:${e.start_ms}`,
             title: `${before} dk sonra: ${e.title}`,
             body: `${hm(e.start_ms)}–${hm(e.end_ms)}${e.location ? ` · ${e.location}` : ""}`,
@@ -138,7 +170,7 @@ async function tickUser(now: number) {
   }
 
   // 1b) Otomatik planlanan görev bloğu bitti ve henüz yanıtlanmadı: tek dokunuşla Bitti / Yarım / Yapmadım
-  const ended = await all<{ id: string; title: string; end_ms: number }>(
+  const ended = !n.blockEnd ? [] : await all<{ id: string; title: string; end_ms: number }>(
     `SELECT e.id, e.title, e.end_ms FROM events e JOIN tasks t ON t.id = e.task_id
      WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND e.auto_plan = 1
        AND e.end_ms <= ? AND e.end_ms > ?
@@ -147,6 +179,7 @@ async function tickUser(now: number) {
   );
   for (const e of ended) {
     out.push({
+      strict: false,
       key: `blok:${e.id}`,
       title: `Bitti mi? ${e.title}`,
       body: `${hm(e.end_ms)}'te bitti. Tek dokunuşla işaretle: Bitti, Yarım ya da Yapmadım.`,
@@ -161,7 +194,7 @@ async function tickUser(now: number) {
     const slots = [
       { when: at(today, "20:00"), date: tomorrow, label: "Yarın son gün" },
       { when: at(today, "09:00"), date: today, label: "Bugün son gün" },
-    ].filter((x) => due(x.when, now));
+    ].filter((x) => dueAt(x.when, now, WIDE_LOOKBACK));
     for (const slot of slots) {
       const [tasks, projects] = await Promise.all([
         all<{ id: string; title: string }>(`SELECT t.id, t.title FROM tasks t WHERE t.status = 'todo' AND t.due = ? AND ${VISIBLE} AND ${ASSIGNED_TO_ME}`, [slot.date]),
@@ -170,6 +203,7 @@ async function tickUser(now: number) {
       const names = [...projects.map((p) => p.name), ...tasks.map((t) => t.title)];
       if (names.length)
         out.push({
+          strict: true,
           key: `due:${slot.date}:${slot.label}`,
           title: `${slot.label}: ${names.length === 1 ? names[0] : `${names.length} iş`}`,
           body: names.slice(0, 5).join(" · "),
@@ -179,11 +213,55 @@ async function tickUser(now: number) {
     }
   }
 
-  // 3) "Yarını planla" — yarın için henüz oturum yerleştirilmediyse
-  if (n.planTime && due(at(today, n.planTime), now)) {
-    const plan = await get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE user_id = @me AND date = ?", [tomorrow]);
-    if (!plan?.planned_at)
-      out.push({ key: `plan:${tomorrow}`, title: "Yarını planlayalım", body: "Yarın kaçta boşsun, neye çalışacaksın? 1 dakikanı al.", url: "/planla", tag: "plan" });
+  // 3) Akşam: yarının planı (zorunlu adım). Öner modunda "Yarını planlayalım" bildirimi gider; Otomatik modda plan
+  // kurulup yazılır ve bildirim "Yarının planı hazır · geri al" der.
+  if (n.planTime && dueAt(at(dayDate, n.planTime), now, WIDE_LOOKBACK) && allowStrict) {
+    const plan = await get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE user_id = @me AND date = ?", [planDate]);
+    if (!plan?.planned_at && !(await sent(`plan:${planDate}`)) && !(await sent(`yarin:${planDate}`))) {
+      const auto = s.planMode === "otomatik" ? await autoTomorrow(now) : null;
+      if (auto)
+        out.push({
+          strict: true,
+          key: `yarin:${planDate}`,
+          title: "Yarının planı hazır · geri al",
+          body: `${auto.count} iş yarına yerleşti. Beğenmediysen tek dokunuşla geri al.`,
+          url: `/planla?sekme=yarin&geri=${auto.undoId ?? ""}`,
+          tag: "plan",
+        });
+      else
+        out.push({ strict: true, key: `plan:${planDate}`, title: "Yarını planlayalım", body: "Yarın kaçta boşsun, neye çalışacaksın? 1 dakikanı al.", url: "/planla?sekme=yarin", tag: "plan" });
+    }
+  }
+
+  // 3b) Otomatik mod: kayan işler kendiliğinden yeniden planlanır, bildirimde tek dokunuşla geri alma bağlantısı olur
+  if (s.planMode === "otomatik" && allowStrict) {
+    const r = await autoReplan(AUTO_GRACE);
+    if (r)
+      out.push({
+        strict: true,
+        key: `replan:${r.undoId}`,
+        title: "Planın güncellendi",
+        body: `${r.label} · geri al`,
+        url: `/?geri=${r.undoId}`,
+        tag: "replan",
+      });
+  }
+
+  // 3c) Özetler: sabah (Güne başla'dan sonra), gün içi (iki saat), akşam
+  const started = Boolean(day && day.startMs <= now);
+  const summaries: { key: string; brief: BriefKey; ok: boolean; look: number }[] = [
+    { key: `sabah:${dayDate}`, brief: "sabah", ok: n.morning && started, look: 24 * 60 * M },
+    ...[0, 1].map((i) => {
+      const t = at(dayDate, n.statusTimes[i]);
+      // Gün başladıktan en az 1 saat sonra; plan bitmiş günde gönderilmez
+      return { key: `gunici:${dayDate}:${i}`, brief: (i === 0 ? "gunici1" : "gunici2") as BriefKey, ok: n.status && started && dueAt(t, now, STATUS_LOOKBACK) && t >= (day?.startMs ?? 0) + 60 * M, look: STATUS_LOOKBACK };
+    }),
+    { key: `aksam:${dayDate}`, brief: "aksam", ok: n.evening && dueAt(at(dayDate, n.eveningTime), now, WIDE_LOOKBACK), look: WIDE_LOOKBACK },
+  ];
+  for (const x of summaries) {
+    if (!x.ok || !allowStrict || (await sent(x.key))) continue;
+    const b = await generateBrief(x.brief, now);
+    out.push({ strict: true, key: x.key, title: b.push.title, body: b.push.body, url: b.href, tag: x.brief });
   }
 
   // 4) Alışkanlıklar: belirlenen saat aralığında, hedefe ulaşılana kadar N dakikada bir
@@ -204,6 +282,7 @@ async function tickUser(now: number) {
     const slot = Math.floor((now - start) / (h.remind_every * M));
     if (now - (start + slot * h.remind_every * M) > LOOKBACK) continue;
     out.push({
+      strict: false,
       key: `habit:${h.id}:${today}:${slot}`,
       title: h.name,
       body: h.target > 1 ? `Bugün ${h.count ?? 0}/${h.target}. Yaptıysan işaretlemeyi unutma.` : "Hatırlatma: yaptıysan işaretle.",
@@ -212,10 +291,12 @@ async function tickUser(now: number) {
     });
   }
 
-  let sent = 0;
+  let count = 0;
   for (const m of out) {
+    // Sessiz saat / uyanmadan önce: gönderilmez, anahtar da harcanmaz (izin çıkınca tekrar denenir)
+    if (!allow(m.strict)) continue;
     if (!(await claim(m.key))) continue;
-    sent += await sendToAll(m);
+    count += await sendToAll(m);
   }
-  return { due: out.length, sent };
+  return { due: out.length, sent: count };
 }

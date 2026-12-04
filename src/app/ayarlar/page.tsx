@@ -22,6 +22,7 @@ type GoogleStatus = {
 };
 
 type Settings = {
+  planMode: "oneri" | "otomatik";
   notify: import("@/lib/settings").Settings["notify"];
   workStart: string;
   workEnd: string;
@@ -367,6 +368,26 @@ export default function SettingsPage() {
                 </span>
               </span>
             </label>
+          </section>
+
+          {/* Planlama modu */}
+          <section className="card space-y-3">
+            <h2 className="font-semibold">Planlama modu</h2>
+            {(
+              [
+                ["oneri", "Öner, ben onaylayayım", "Plan önerilir; sen onaylamadan takvim değişmez. Yarının planı ve yeniden plan Bugün/Planla ekranında onayını bekler."],
+                ["otomatik", "Otomatik kur + geri al", "Yarının planı akşam kendiliğinden kurulur, kayan işler yeniden planlanır, Güne başla deyince plan uyanma saatine kaydırılır. Her değişiklik bildirilir ve 24 saat boyunca tek dokunuşla geri alınır. Yalnızca görev blokları değişir; diğer takvim etkinliklerine dokunulmaz."],
+              ] as const
+            ).map(([v, title, desc]) => (
+              <label key={v} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 ${form.planMode === v ? "border-violet-500 bg-violet-500/5" : "border-theme"}`}>
+                <input type="radio" name="planMode" className="mt-1" checked={form.planMode === v} onChange={() => set({ planMode: v })} />
+                <span>
+                  <span className="block text-sm font-medium">{title}</span>
+                  <span className="muted block text-xs">{desc}</span>
+                </span>
+              </label>
+            ))}
+            <p className="muted text-xs">Değişikliklerden sonra aşağıdan Kaydet&apos;e bas.</p>
           </section>
 
           {/* Gün ve sabit iskelet */}

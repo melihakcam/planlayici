@@ -2,7 +2,7 @@ import { hasCronSecret } from "@/lib/auth";
 import { markRun } from "@/lib/health";
 import { json } from "@/lib/http";
 import { syncDueConnections } from "@/lib/connectors/store";
-import { pushReady, tick } from "@/lib/push";
+import { tick } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -14,7 +14,7 @@ export const maxDuration = 60;
  */
 export async function GET(req: Request) {
   if (!hasCronSecret(req)) return json({ error: "Yetkisiz" }, 401);
-  if (!pushReady()) return json({ error: "Bildirim anahtarları tanımlı değil" }, 500);
+  // Bildirim anahtarları yoksa gönderim atlanır; otomatik plan ve özetler yine de çalışır.
   // Önce bildirimler gider; bağlantı eşitlemesi kalan süreyle (~20 sn) çalışır ve hatası ötekini bozmaz.
   const r = await tick();
   const sync = await syncDueConnections().catch((e) => {

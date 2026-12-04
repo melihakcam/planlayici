@@ -15,6 +15,13 @@ Google Takvim ile **iki yönlü senkronize** çalışan kişisel program uygulam
 
 **Akıllı planlama:** Tarihi olan ya da olmayan görevleri son tarih ve önceliğe göre sıralar. Ardından Google Takviminizdeki boş saatlere, çalışma saatleri ve etkinlikler arası tampon süreye uyarak yerleştirir. Oluşan zaman blokları Google Takviminize de eklenir.
 
+**Otomatik plan, özetler ve bildirimler (Ayarlar → Planlama modu / Telefon bildirimleri):**
+- **Planlama modu:** *Öner, ben onaylayayım* (varsayılan) ya da *Otomatik kur + geri al*. Otomatik modda yarının planı akşam kendiliğinden kurulur, kayan işler (bitişi 90 dakikadan eski, yanıtsız bloklar) yeniden planlanır, Güne başla deyince plan uyanma saatine göre kaydırılır. Her değişiklik bildirilir ve Bugün ekranından (ya da bildirimdeki bağlantıdan) **24 saat boyunca tek dokunuşla geri alınır**. Yalnızca görev blokları değişir; Google'daki diğer etkinliklere dokunulmaz. Geri alınan yeniden plan bir daha kendiliğinden yapılmaz.
+- **Yarının planı:** Planla → Yarın ekranı mevcut motorla (sıralama, kapasite, ders ve iş saatleri) hesaplanır; akşam bildirimi "Yarını planlayalım" (Otomatik modda "Yarının planı hazır · geri al").
+- **Özetler:** sabah (Güne başla'dan sonra), gün içi (varsayılan 13:00 ve 17:00) ve akşam; Bugün ekranında "Günün özeti" kartı. Kural tabanlı, ücretsiz.
+- **Sessiz saatler:** varsayılan 00:30–07:30. Güne başla'ya bastıysan ve gün sürüyorsa uyanık sayılırsın. Basmadıysan özetler, son tarihler ve plan hatırlatması "en erken bildirim saati"nden (varsayılan 11:00) önce gelmez.
+- Hepsi 5 dakikada bir çalışan `/api/tick` üzerinden gider. Bildirim anahtarları (VAPID) yoksa gönderim atlanır ama otomatik plan ve özetler yine çalışır. Yeni ortam değişkeni yoktur.
+
 **Hızlı ekleme örnekleri:**
 - `Rapor yaz yarın 45dk !1 #iş`
 - `Spor her gün 1s`
