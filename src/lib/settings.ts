@@ -1,4 +1,5 @@
 import { all, batch } from "./db";
+import { DEFAULT_THEME, isThemeId, type ThemeId } from "./tema";
 
 export type Settings = {
   workStart: string; // "09:00"
@@ -39,6 +40,8 @@ export type Settings = {
    * her değişikliği bildirir ve 24 saat boyunca tek dokunuşla geri almana izin verir.
    */
   planMode: "oneri" | "otomatik";
+  /** Renk teması (mor, okyanus, gunbatimi, orman) */
+  theme: ThemeId;
   /** Telefon bildirimleri */
   notify: {
     /** Çalışma oturumu başlarken */
@@ -92,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   jobBlock: null,
   wakeHours: 16,
   planMode: "oneri",
+  theme: DEFAULT_THEME,
   notify: {
     sessions: true,
     classesMin: 10,
@@ -154,6 +158,7 @@ export async function getSettings(): Promise<Settings> {
   out.timeZone = DEFAULT_SETTINGS.timeZone;
   out.notify = normalizeNotify(out.notify);
   if (out.planMode !== "otomatik") out.planMode = "oneri";
+  if (!isThemeId(out.theme)) out.theme = DEFAULT_THEME;
   return out as Settings;
 }
 
@@ -161,6 +166,7 @@ export async function saveSettings(patch: Partial<Settings>) {
   const clean: Partial<Settings> = { ...patch };
   if (clean.notify !== undefined) clean.notify = normalizeNotify(clean.notify);
   if (clean.planMode !== undefined && clean.planMode !== "otomatik" && clean.planMode !== "oneri") throw new Error("Geçersiz planlama modu");
+  if (clean.theme !== undefined && !isThemeId(clean.theme)) throw new Error("Geçersiz tema");
   await batch(
     Object.entries(clean)
       .filter(([k, v]) => k in DEFAULT_SETTINGS && v !== undefined)

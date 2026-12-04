@@ -22,17 +22,14 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f8fafc" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b1120" },
-  ],
 };
 
-const themeScript = `try{var t=localStorage.getItem('theme');if(t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('dark')}catch(e){}`;
+// Boyamadan önce çalışır: koyu/açık mod ve renk teması (yanıp sönme olmaz)
+const themeScript = `try{var d=document.documentElement,t=localStorage.getItem('theme'),p=localStorage.getItem('palette'),dk=t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches);if(dk)d.classList.add('dark');if(!/^(mor|okyanus|gunbatimi|orman)$/.test(p||''))p='mor';d.setAttribute('data-theme',p);var m=document.createElement('meta');m.name='theme-color';m.content=({mor:['#f8fafc','#0b1120'],okyanus:['#f4f9fc','#081420'],gunbatimi:['#fdf8f4','#190f0e'],orman:['#f4faf5','#09150f']})[p][dk?1:0];document.head.appendChild(m)}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="tr" className={jakarta.variable} suppressHydrationWarning>
+    <html lang="tr" className={jakarta.variable} data-theme="mor" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

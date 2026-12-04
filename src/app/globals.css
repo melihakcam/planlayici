@@ -2,51 +2,102 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Tasarım sistemi: design-system/MASTER.md (Soft UI Evolution · odak mavisi + çalışma yeşili + seri turuncusu) */
-@theme {
+/* Tasarım sistemi: design-system/MASTER.md (Soft UI Evolution). Renkler temalardan gelir (aşağıdaki data-theme blokları). */
+@theme inline {
   --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --color-brand-50: #f5f3ff;
-  --color-brand-100: #ede9fe;
-  --color-brand-200: #ddd6fe;
-  --color-brand-500: #8b5cf6;
-  --color-brand-600: #7c3aed;
-  --color-brand-700: #6d28d9;
+  --color-brand-50: var(--brand-50);
+  --color-brand-100: var(--brand-100);
+  --color-brand-200: var(--brand-200);
+  --color-brand-300: var(--brand-300);
+  --color-brand-400: var(--brand-400);
+  --color-brand-500: var(--brand-500);
+  --color-brand-600: var(--brand-600);
+  --color-brand-700: var(--brand-700);
+  /* Eski "violet" sınıfları da temayı izlesin */
+  --color-violet-50: var(--brand-50);
+  --color-violet-100: var(--brand-100);
+  --color-violet-200: var(--brand-200);
+  --color-violet-300: var(--brand-300);
+  --color-violet-500: var(--brand-500);
+  --color-violet-600: var(--brand-600);
+  --color-violet-700: var(--brand-700);
+  --color-fuchsia-300: var(--brand-300);
   --color-success-500: #10b981;
   --color-success-600: #059669;
   --color-streak-500: #f97316;
   --color-streak-600: #ea580c;
 }
 
+/* ===== Temalar: Mor (varsayılan), Okyanus, Gün batımı, Orman ===== */
+:root,
+html[data-theme="mor"] {
+  --brand-50: #f5f3ff; --brand-100: #ede9fe; --brand-200: #ddd6fe; --brand-300: #c4b5fd;
+  --brand-400: #a78bfa; --brand-500: #8b5cf6; --brand-600: #7c3aed; --brand-700: #6d28d9;
+  --p-light: #7c3aed; --p-dark: #8b5cf6;
+  --g1: #4f46e5; --g2: #7c3aed; --g3: #db2777; --g4: #f97316;
+  --blob1: #8b5cf6; --blob2: #3b82f6; --blob3: #ec4899;
+  --glow: 124 58 237;
+}
+html[data-theme="okyanus"] {
+  --brand-50: #f0f9ff; --brand-100: #e0f2fe; --brand-200: #bae6fd; --brand-300: #7dd3fc;
+  --brand-400: #38bdf8; --brand-500: #0ea5e9; --brand-600: #0284c7; --brand-700: #0369a1;
+  --p-light: #0284c7; --p-dark: #38bdf8;
+  --g1: #0c4a6e; --g2: #0284c7; --g3: #0891b2; --g4: #0d9488;
+  --blob1: #0ea5e9; --blob2: #14b8a6; --blob3: #6366f1;
+  --glow: 2 132 199;
+}
+html[data-theme="gunbatimi"] {
+  --brand-50: #fff7ed; --brand-100: #ffedd5; --brand-200: #fed7aa; --brand-300: #fdba74;
+  --brand-400: #fb923c; --brand-500: #f97316; --brand-600: #d9480f; --brand-700: #b93a0a;
+  --p-light: #d9480f; --p-dark: #fb923c;
+  --g1: #9f1239; --g2: #d9480f; --g3: #e11d48; --g4: #f59e0b;
+  --blob1: #fb923c; --blob2: #f43f5e; --blob3: #a855f7;
+  --glow: 217 72 15;
+}
+html[data-theme="orman"] {
+  --brand-50: #f0fdf4; --brand-100: #dcfce7; --brand-200: #bbf7d0; --brand-300: #86efac;
+  --brand-400: #4ade80; --brand-500: #22c55e; --brand-600: #15803d; --brand-700: #166534;
+  --p-light: #15803d; --p-dark: #4ade80;
+  --g1: #14532d; --g2: #15803d; --g3: #0d9488; --g4: #ca8a04;
+  --blob1: #22c55e; --blob2: #14b8a6; --blob3: #eab308;
+  --glow: 21 128 61;
+}
+
 :root {
-  --bg: #f8fafc;
+  --bg: color-mix(in srgb, var(--brand-500) 4%, #f8fafc);
   --panel: #ffffff;
-  --panel-2: #f1f5f9;
-  --border: #e2e8f0;
+  --panel-2: color-mix(in srgb, var(--brand-500) 5%, #f1f5f9);
+  --border: color-mix(in srgb, var(--brand-500) 9%, #e2e8f0);
   --text: #0f172a;
   --muted: #64748b;
-  --primary: #7c3aed;
-  --primary-soft: #ede9fe;
+  --primary: var(--p-light);
+  --primary-soft: var(--brand-100);
   --success: #059669;
   --streak: #ea580c;
   --danger: #dc2626;
   --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.04), 0 4px 16px rgb(15 23 42 / 0.05);
   --shadow-md: 0 8px 32px rgb(15 23 42 / 0.12);
+  /* Grafik renkleri: temadan */
+  --chart-a: var(--brand-600);
+  --chart-b: var(--g3);
 }
 .dark {
   color-scheme: dark;
-  --bg: #0b1120;
-  --panel: #111827;
-  --panel-2: #1e293b;
-  --border: #1f2a3c;
+  --bg: color-mix(in srgb, var(--brand-500) 7%, #0b1120);
+  --panel: color-mix(in srgb, var(--brand-500) 4%, #111827);
+  --panel-2: color-mix(in srgb, var(--brand-500) 8%, #1a2436);
+  --border: color-mix(in srgb, var(--brand-500) 14%, #1c2738);
   --text: #e2e8f0;
   --muted: #94a3b8;
-  --primary: #8b5cf6;
-  --primary-soft: rgb(139 92 246 / 0.18);
+  --primary: var(--p-dark);
+  --primary-soft: color-mix(in srgb, var(--brand-500) 20%, transparent);
   --success: #10b981;
   --streak: #f97316;
   --danger: #f87171;
   --shadow-sm: none;
   --shadow-md: 0 8px 32px rgb(0 0 0 / 0.5);
+  --chart-a: var(--brand-400);
+  --chart-b: var(--g3);
 }
 
 body {
@@ -112,8 +163,9 @@ a {
   min-height: 2.5rem;
 }
 @utility btn-primary {
-  @apply btn text-white shadow-md shadow-violet-600/30 hover:brightness-110;
-  background: linear-gradient(120deg, #6d28d9, #7c3aed 45%, #c026d3);
+  @apply btn text-white shadow-md hover:brightness-110;
+  box-shadow: 0 6px 16px -4px rgb(var(--glow) / 0.45);
+  background: linear-gradient(120deg, var(--g1), var(--g2) 45%, var(--g3));
 }
 @utility btn-success {
   @apply btn bg-success-600 text-white shadow-sm shadow-success-600/25 hover:bg-success-500;
@@ -192,35 +244,13 @@ a {
   animation: shimmer 1.4s linear infinite;
 }
 
-/* Konfeti (kutlama) */
-@keyframes confetti-fall {
-  0% {
-    transform: translate3d(0, -10vh, 0) rotate(0deg);
-    opacity: 1;
-  }
-  100% {
-    transform: translate3d(var(--dx), 105vh, 0) rotate(var(--rot));
-    opacity: 0.9;
-  }
-}
-.confetti-piece {
-  position: fixed;
-  top: 0;
-  width: 8px;
-  height: 12px;
-  border-radius: 2px;
-  z-index: 100;
-  pointer-events: none;
-  animation: confetti-fall var(--dur) cubic-bezier(0.2, 0.6, 0.4, 1) forwards;
-}
-
 /* FullCalendar tema uyarlaması */
 .fc {
   --fc-border-color: var(--border);
   --fc-page-bg-color: var(--panel);
   --fc-neutral-bg-color: var(--panel-2);
   --fc-list-event-hover-bg-color: var(--panel-2);
-  --fc-today-bg-color: rgb(124 58 237 / 0.07);
+  --fc-today-bg-color: color-mix(in srgb, var(--brand-500) 8%, transparent);
   --fc-button-bg-color: var(--panel);
   --fc-button-border-color: var(--border);
   --fc-button-text-color: var(--text);
@@ -273,9 +303,9 @@ a {
   opacity: 0.38;
   animation: drift 24s ease-in-out infinite alternate;
 }
-.vivid-bg span:nth-child(1) { background: #8b5cf6; top: -18vmax; left: -10vmax; }
-.vivid-bg span:nth-child(2) { background: #3b82f6; top: 20vh; right: -16vmax; animation-duration: 28s; animation-delay: -6s; }
-.vivid-bg span:nth-child(3) { background: #ec4899; bottom: -22vmax; left: 30vw; animation-duration: 32s; animation-delay: -12s; }
+.vivid-bg span:nth-child(1) { background: var(--blob1); top: -18vmax; left: -10vmax; }
+.vivid-bg span:nth-child(2) { background: var(--blob2); top: 20vh; right: -16vmax; animation-duration: 28s; animation-delay: -6s; }
+.vivid-bg span:nth-child(3) { background: var(--blob3); bottom: -22vmax; left: 30vw; animation-duration: 32s; animation-delay: -12s; }
 .dark .vivid-bg span { opacity: 0.22; }
 @keyframes drift {
   0% { transform: translate(0, 0) scale(1); }
@@ -289,7 +319,7 @@ a {
   transition: box-shadow 200ms ease-out, transform 200ms ease-out;
 }
 @media (hover: hover) {
-  .vivid .card:hover { box-shadow: 0 10px 30px -12px rgb(124 58 237 / 0.28); }
+  .vivid .card:hover { box-shadow: 0 10px 30px -12px rgb(var(--glow) / 0.28); }
 }
 /* Kenar çubuğu, alt menü: buzlu cam */
 .glass {
@@ -300,7 +330,7 @@ a {
 }
 /* Sayfa başlıkları renk geçişli (renkli üst kartın içindekiler hariç) */
 main h1 {
-  background: linear-gradient(90deg, #6d28d9, #c026d3 60%, #ea580c);
+  background: linear-gradient(90deg, var(--g1), var(--g3) 60%, var(--g4));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -309,15 +339,8 @@ main .hero-gradient h1 {
   background: none;
   color: #fff;
 }
-/* Sayfa geçişi: içerik yumuşakça gelir, kartlar sırayla */
-.page-enter > div > * { animation: rise 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
-.page-enter > div > *:nth-child(2) { animation-delay: 60ms; }
-.page-enter > div > *:nth-child(3) { animation-delay: 120ms; }
-.page-enter > div > *:nth-child(4) { animation-delay: 180ms; }
-.page-enter > div > *:nth-child(5) { animation-delay: 240ms; }
-.page-enter > div > *:nth-child(n + 6) { animation-delay: 300ms; }
 .hero-gradient {
-  background: linear-gradient(120deg, #4f46e5, #7c3aed, #db2777, #f97316, #4f46e5);
+  background: linear-gradient(120deg, var(--g1), var(--g2), var(--g3), var(--g4), var(--g1));
   background-size: 320% 320%;
   animation: hue-flow 18s ease infinite;
 }
@@ -326,7 +349,7 @@ main .hero-gradient h1 {
   50% { background-position: 100% 50%; }
   100% { background-position: 0% 50%; }
 }
-.glow { box-shadow: 0 12px 40px -8px rgb(124 58 237 / 0.55); }
+.glow { box-shadow: 0 12px 40px -8px rgb(var(--glow) / 0.55); }
 .lift { transition: transform 200ms ease-out, box-shadow 200ms ease-out; }
 .lift:hover { transform: translateY(-3px); box-shadow: 0 14px 36px -12px rgb(15 23 42 / 0.25); }
 .stagger > * { animation: rise 450ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
@@ -338,10 +361,10 @@ main .hero-gradient h1 {
   border: 1.5px solid transparent !important;
   background:
     linear-gradient(color-mix(in srgb, var(--panel) 88%, transparent), color-mix(in srgb, var(--panel) 88%, transparent)) padding-box,
-    linear-gradient(120deg, #f97316, #ec4899, #8b5cf6) border-box !important;
+    linear-gradient(120deg, var(--g4), var(--g3), var(--g2)) border-box !important;
 }
 .text-gradient {
-  background: linear-gradient(90deg, #7c3aed, #db2777);
+  background: linear-gradient(90deg, var(--g2), var(--g3));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -354,4 +377,30 @@ main .hero-gradient h1 {
 /* Alt menü: arkasındaki içerik okunmasın diye daha opak */
 .glass-solid {
   background: color-mix(in srgb, var(--panel) 94%, transparent);
+}
+
+/* Takvimde sürüklerken yumuşak geri bildirim */
+.fc .fc-event-dragging,
+.fc .fc-event-mirror {
+  box-shadow: 0 14px 30px -10px rgb(var(--glow) / 0.5);
+  transform: scale(1.02);
+  opacity: 0.95;
+  transition: transform 150ms ease-out, box-shadow 150ms ease-out;
+}
+.fc .fc-event { transition: box-shadow 150ms ease-out; }
+
+/* Grafik ipucu balonu */
+.chart-tip {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  border-radius: 0.75rem;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: var(--shadow-md);
 }

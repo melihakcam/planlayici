@@ -1,4 +1,8 @@
-/** Dairesel ilerleme halkası */
+"use client";
+
+import { m } from "motion/react";
+
+/** Dairesel ilerleme halkası: değer değişince yumuşakça dolar (hareket azaltmada anında). */
 export function Ring({
   value,
   size = 120,
@@ -24,7 +28,7 @@ export function Ring({
     <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label={label}>
       <svg width={size} height={size} className="-rotate-90">
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} stroke={track} className={track ? undefined : "stroke-black/[0.06] dark:stroke-white/[0.08]"} />
-        <circle
+        <m.circle
           cx={size / 2}
           cy={size / 2}
           r={r}
@@ -33,8 +37,9 @@ export function Ring({
           strokeWidth={stroke}
           strokeLinecap="round"
           strokeDasharray={c}
-          strokeDashoffset={c * (1 - v)}
-          style={{ transition: "stroke-dashoffset 600ms ease-out" }}
+          initial={{ strokeDashoffset: c }}
+          animate={{ strokeDashoffset: c * (1 - v) }}
+          transition={{ duration: 0.9, ease: [0.2, 0.7, 0.2, 1] }}
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">{children}</div>

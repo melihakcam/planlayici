@@ -2,7 +2,7 @@
 
 import { CalendarClock, Check, Flame, MapPin, Star } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import BlockOutcome, { type OutcomeKey } from "@/components/BlockOutcome";
 import BriefCard from "@/components/BriefCard";
 import CapacityCard from "@/components/CapacityCard";
@@ -17,6 +17,9 @@ import ReplanCard from "@/components/ReplanCard";
 import QuickAdd from "@/components/QuickAdd";
 import TaskItem from "@/components/TaskItem";
 import TodayHero from "@/components/TodayHero";
+import { EmptyDay } from "@/components/Illustrations";
+import { AnimatePresence, ListItem, Rise } from "@/components/motion";
+import { celebrateOncePerDay } from "@/lib/kutlama";
 import type { Progress } from "@/lib/progress";
 import { emitChanged, onChanged, toast } from "@/components/toast";
 import { addDays, api, fmtMinutes, fmtTime, relDay, useApi, ymd } from "@/lib/client";
@@ -48,6 +51,20 @@ export default function TodayPage() {
     outcomes.reload();
   };
   useEffect(() => onChanged(reloadAll));
+
+  // Kutlama: günün en önemli işleri tamam ya da günlük hedef doldu (yalnızca bu oturumda ulaşıldığında, günde bir kez)
+  const topTasks = (tasks.data ?? []).filter((t) => t.top_date === today && !t.parent_id);
+  const allTopDone = topTasks.length > 0 && topTasks.every((t) => t.status === "done");
+  const goalReached = (progress.data?.today.score ?? 0) >= 1;
+  const prevDone = useRef<{ top: boolean; goal: boolean } | null>(null);
+  useEffect(() => {
+    if (!tasks.data || !progress.data) return;
+    const prev = prevDone.current;
+    prevDone.current = { top: allTopDone, goal: goalReached };
+    if (!prev) return; // ilk yükleme: zaten tamamsa kutlama yok
+    if (allTopDone && !prev.top && celebrateOncePerDay("top", today)) toast("Günün en önemli işleri bitti. Harika gidiyorsun!", "success");
+    else if (goalReached && !prev.goal && celebrateOncePerDay("hedef", today)) toast("Günlük hedefine ulaştın!", "success");
+  }, [allTopDone, goalReached, tasks.data, progress.data, today]);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
@@ -122,7 +139,8 @@ export default function TodayPage() {
       <CoachCard max={2} compact />
 
       <div className="grid gap-6 lg:grid-cols-5">
-        <section className="card lift lg:col-span-3">
+        <Rise i={1} className="lg:col-span-3">
+        <section className="card lift h-full">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-semibold">Bugünün programı</h2>
             <Link href="/takvim" className="text-sm text-brand-600 hover:underline">
@@ -143,7 +161,13 @@ export default function TodayPage() {
               ))}
             </div>
           )}
-          {timed.length === 0 && allDay.length === 0 && <p className="muted py-8 text-center text-sm">Bugün için etkinlik yok.</p>}
+          {timed.length === 0 && allDay.length === 0 && (
+            <div className="py-6 text-center">
+              <EmptyDay />
+              <p className="mt-2 text-sm font-medium">Bugün için etkinlik yok</p>
+              <p className="muted text-xs">Boş bir gün: bir iş ekle ya da “Etkinlik” ile saat ayır.</p>
+            </div>
+          )}
           <ol className="space-y-1">
             {timed.map((e) => {
               const past = e.end_ms < now;
@@ -184,26 +208,36 @@ export default function TodayPage() {
             })}
           </ol>
         </section>
+        </Rise>
 
         <div className="space-y-6 lg:col-span-2">
-          <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
+          <Rise i={2}>
+            <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
+          </Rise>
           <PostponedCard />
           <GunSonu />
 
+          <Rise i={3}>
           <section className="card lift">
             <h2 className="mb-3 font-semibold">Bugünkü görevler</h2>
             <QuickAdd projects={projects.data ?? []} defaults={{ due: today }} onAdded={tasks.reload} placeholder="Bugün için görev ekle…" />
             <div className="mt-3 space-y-0.5">
-              {todayTasks.length === 0 && <p className="muted py-4 text-center text-sm">Bugün için görev yok</p>}
-              {todayTasks.map((t) => (
-                <TaskItem key={t.id} task={t} project={projects.data?.find((p) => p.id === t.project_id)} onToggle={() => toggleTask(t)} />
-              ))}
+              {todayTasks.length === 0 && <p className="muted py-4 text-center text-sm">Bugün için görev yok. Yukarıdan bir tane ekleyebilirsin.</p>}
+              <AnimatePresence initial={false}>
+                {todayTasks.map((t) => (
+                  <ListItem key={t.id}>
+                    <TaskItem task={t} project={projects.data?.find((p) => p.id === t.project_id)} onToggle={() => toggleTask(t)} />
+                  </ListItem>
+                ))}
+              </AnimatePresence>
             </div>
             <Link href="/gorevler" className="mt-2 block text-sm text-brand-600 hover:underline">
               Tüm görevler →
             </Link>
           </section>
+          </Rise>
 
+          <Rise i={4}>
           <section className="card lift">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-semibold">Alışkanlıklar</h2>
@@ -246,6 +280,7 @@ export default function TodayPage() {
               })}
             </div>
           </section>
+          </Rise>
 
           <Upcoming projects={projects.data ?? []} tasks={tasks.data ?? []} today={today} />
         </div>
@@ -287,9 +322,13 @@ function TopThree({ tasks, today, onToggle }: { tasks: Task[]; today: string; on
         </p>
       ) : (
         <div>
-          {top.map((t) => (
-            <TaskItem key={t.id} task={t} onToggle={() => onToggle(t)} />
-          ))}
+          <AnimatePresence initial={false}>
+            {top.map((t) => (
+              <ListItem key={t.id}>
+                <TaskItem task={t} onToggle={() => onToggle(t)} />
+              </ListItem>
+            ))}
+          </AnimatePresence>
         </div>
       )}
     </section>

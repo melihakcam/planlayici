@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { ACTUAL_BG, ColumnChart, GrowBar, HeatLegend, PLANNED_BG, heatColor, type Col } from "./charts";
+import { EmptyChart } from "./Illustrations";
+import { m } from "./motion";
 import { fmtDate, fmtMinutes, useApi } from "@/lib/client";
 import type { DayTotals, Deviation, Heatmap } from "@/lib/engine/analytics";
 
@@ -17,9 +20,10 @@ const DAY_NAMES = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
 
 function Empty({ answered }: { answered: number }) {
   return (
-    <section className="card">
-      <h2 className="mb-1 font-semibold">Planlanan ve gerçekleşen</h2>
-      <p className="muted text-sm">
+    <section className="card text-center">
+      <EmptyChart />
+      <h2 className="mb-1 mt-2 font-semibold">Planlanan ve gerçekleşen</h2>
+      <p className="muted mx-auto max-w-md text-sm">
         {answered === 0
           ? "Henüz veri yok. Takvimdeki görev bloklarına Bitti / Yarım / Yapmadım diye yanıt verdikçe burada günlük planlanan–gerçekleşen süreler, tahmin sapman ve enerji haritan oluşacak. Birkaç gün yeterli."
           : `${answered} yanıt var. Tahmin sapması ve ısı haritası için birkaç gün daha yanıt vermen yeterli.`}
@@ -28,40 +32,26 @@ function Empty({ answered }: { answered: number }) {
   );
 }
 
-/** Planlanan (açık) ve gerçekleşen (dolu) süreyi yan yana gösteren SVG çubuklar. */
+/** Planlanan (soluk) ve gerçekleşen (dolu) süreyi yan yana gösteren çubuklar; dokununca kesin süreler. */
 function PlanBars({ rows, label }: { rows: { key: string; label: string; planned: number; actual: number }[]; label: string }) {
   const max = Math.max(60, ...rows.flatMap((r) => [r.planned, r.actual]));
-  const W = Math.max(rows.length * 22, 200);
-  const Hh = 120;
-  const step = W / rows.length;
-  const every = rows.length > 30 ? 14 : rows.length > 14 ? 5 : rows.length > 7 ? 2 : 1;
-  return (
-    <div className="overflow-x-auto">
-      <svg viewBox={`0 0 ${W} ${Hh + 16}`} className="h-44 w-full min-w-[260px]" role="img" aria-label={label}>
-        {[0.5, 1].map((g) => (
-          <line key={g} x1={0} x2={W} y1={Hh - g * Hh} y2={Hh - g * Hh} stroke="currentColor" strokeOpacity={0.12} strokeDasharray="3 3" />
-        ))}
-        {rows.map((r, i) => {
-          const x = i * step + step * 0.12;
-          const bw = (step * 0.76) / 2;
-          const ph = (r.planned / max) * Hh;
-          const ah = (r.actual / max) * Hh;
-          return (
-            <g key={r.key}>
-              <title>{`${r.label}: planlanan ${fmtMinutes(r.planned)}, gerçekleşen ${fmtMinutes(r.actual)}`}</title>
-              <rect x={x} y={Hh - ph} width={bw} height={ph} rx={2} fill="#7c3aed" fillOpacity={0.3} />
-              <rect x={x + bw} y={Hh - ah} width={bw} height={ah} rx={2} fill="#db2777" />
-              {(rows.length - 1 - i) % every === 0 && (
-                <text x={x + bw} y={Hh + 12} textAnchor="middle" fontSize={8} fill="currentColor" fillOpacity={0.6}>
-                  {r.label}
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
-    </div>
-  );
+  const cols: Col[] = rows.map((r) => ({
+    key: r.key,
+    label: r.label,
+    bars: [
+      { v: r.planned, bg: PLANNED_BG },
+      { v: r.actual, bg: ACTUAL_BG },
+    ],
+    tip: (
+      <>
+        <b className="block">{r.label}</b>
+        Planlanan: {fmtMinutes(r.planned)}
+        <br />
+        Gerçekleşen: {fmtMinutes(r.actual)}
+      </>
+    ),
+  }));
+  return <ColumnChart cols={cols} max={max} height={168} ariaLabel={label} yLabel={(v) => fmtMinutes(Math.round(v))} />;
 }
 
 function DeviationList({ title, rows }: { title: string; rows: Deviation[] }) {
@@ -70,18 +60,19 @@ function DeviationList({ title, rows }: { title: string; rows: Deviation[] }) {
   return (
     <div>
       <h3 className="mb-2 text-sm font-semibold">{title}</h3>
-      <ul className="space-y-1.5">
+      <ul className="space-y-2">
         {rows.map((r) => (
-          <li key={r.key} className="flex items-center gap-2 text-sm">
-            <span className="w-32 shrink-0 truncate">{r.label}</span>
-            <svg viewBox="0 0 100 8" className="h-2 flex-1" preserveAspectRatio="none" aria-hidden>
-              <rect width={100} height={8} rx={4} fill="currentColor" fillOpacity={0.08} />
-              <rect width={(r.ratio / top) * 100} height={8} rx={4} fill={r.ratio > 1.15 ? "#d97706" : r.ratio < 0.85 ? "#059669" : "#7c3aed"} />
-              <line x1={(1 / top) * 100} x2={(1 / top) * 100} y1={0} y2={8} stroke="currentColor" strokeOpacity={0.6} />
-            </svg>
-            <span className="w-24 shrink-0 text-right text-xs tabular-nums">
-              ×{r.ratio.toFixed(2)} <span className="muted">({r.n})</span>
-            </span>
+          <li key={r.key} className="text-sm" title={`${r.label}: tahminin ×${r.ratio.toFixed(2)} katı sürdü (${r.n} örnek)`}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="min-w-0 truncate">{r.label}</span>
+              <span className="shrink-0 text-xs tabular-nums">
+                ×{r.ratio.toFixed(2)} <span className="muted">({r.n})</span>
+              </span>
+            </div>
+            <div className="relative mt-1">
+              <GrowBar pct={(r.ratio / top) * 100} bg={r.ratio > 1.15 ? "#d97706" : r.ratio < 0.85 ? "#059669" : "var(--chart-a)"} />
+              <span className="absolute inset-y-0 w-px bg-current opacity-60" style={{ left: `${(1 / top) * 100}%` }} aria-hidden />
+            </div>
           </li>
         ))}
       </ul>
@@ -90,6 +81,7 @@ function DeviationList({ title, rows }: { title: string; rows: Deviation[] }) {
 }
 
 function HeatGrid({ heat }: { heat: Heatmap }) {
+  const [sel, setSel] = useState<string | null>(null);
   const hours = Array.from({ length: 24 }, (_, h) => h);
   const used = hours.filter((h) => heat.cells.some((row) => row[h].minutes > 0));
   const defLo = heat.mode === "saat" ? 7 : 0;
@@ -98,53 +90,67 @@ function HeatGrid({ heat }: { heat: Heatmap }) {
   const hi = Math.max(defHi, used[used.length - 1] ?? defHi);
   const cols = hours.filter((h) => h >= lo && h <= hi);
   const maxMin = Math.max(30, ...heat.cells.flat().map((c) => c.minutes));
-  const cw = 24;
-  const ch = 22;
-  const left = 28;
+  const cell = sel ? sel.split(":").map(Number) : null;
+  const sc = cell ? heat.cells[cell[0]][cell[1]] : null;
+  const grid = { gridTemplateColumns: `1.75rem repeat(${cols.length}, minmax(0, 1fr))` };
   return (
-    <div className="overflow-x-auto">
-      <svg
-        viewBox={`0 0 ${left + cols.length * cw} ${7 * ch + 16}`}
-        className="w-full"
-        style={{ minWidth: cols.length * 18 + left }}
-        role="img"
-        aria-label="Enerji ve odak ısı haritası"
-      >
-        {cols.map((h, ci) => (
-          <text key={h} x={left + ci * cw + cw / 2} y={10} textAnchor="middle" fontSize={8} fill="currentColor" fillOpacity={0.6}>
+    <div>
+      <div className="grid items-center gap-[3px]" style={grid} role="group" aria-label="Enerji ve odak ısı haritası">
+        <span />
+        {cols.map((h) => (
+          <span key={h} className="muted text-center text-[10px] tabular-nums">
             {h}
-          </text>
+          </span>
         ))}
         {DAY_NAMES.map((n, r) => (
-          <g key={n}>
-            <text x={0} y={16 + r * ch + ch / 2 + 3} fontSize={9} fill="currentColor" fillOpacity={0.7}>
-              {n}
-            </text>
+          <Fragment key={n}>
+            <span className="muted text-[11px]">{n}</span>
             {cols.map((h, ci) => {
               const c = heat.cells[r][h];
               const rate = c.minutes > 0 ? c.success / c.minutes : 0;
+              const t = c.minutes > 0 ? Math.min(1, c.minutes / maxMin) * (0.4 + 0.6 * rate) : 0;
+              const on = sel === `${r}:${h}`;
               return (
-                <rect
+                <m.button
+                  type="button"
                   key={h}
-                  x={left + ci * cw + 1}
-                  y={16 + r * ch + 1}
-                  width={cw - 2}
-                  height={ch - 2}
-                  rx={4}
-                  fill={c.minutes > 0 ? "#7c3aed" : "currentColor"}
-                  fillOpacity={c.minutes > 0 ? 0.12 + 0.88 * Math.min(1, c.minutes / maxMin) * (0.4 + 0.6 * rate) : 0.05}
-                >
-                  <title>
-                    {c.minutes > 0
-                      ? `${n} ${heat.mode === "saat" ? `${h}:00` : `${h}. saat`}: ${Math.round(c.minutes)} dk, başarı %${Math.round(rate * 100)}`
-                      : `${n} ${h}: veri yok`}
-                  </title>
-                </rect>
+                  onClick={() => setSel(on ? null : `${r}:${h}`)}
+                  aria-label={c.minutes > 0 ? `${n} ${h}: ${Math.round(c.minutes)} dk, başarı %${Math.round(rate * 100)}` : `${n} ${h}: veri yok`}
+                  className={`aspect-[1/0.85] min-h-[18px] rounded-[6px] outline-none ring-offset-1 ${on ? "ring-2 ring-[var(--primary)]" : "focus-visible:ring-2 focus-visible:ring-[var(--primary)]"}`}
+                  style={{ background: c.minutes > 0 ? heatColor(Math.max(0.08, t)) : "color-mix(in srgb, currentColor 5%, transparent)" }}
+                  initial={{ opacity: 0, scale: 0.6 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.25, delay: Math.min((r + ci) * 0.012, 0.3) }}
+                />
               );
             })}
-          </g>
+          </Fragment>
         ))}
-      </svg>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs" role="status">
+          {cell && sc ? (
+            sc.minutes > 0 ? (
+              <>
+                <b>
+                  {DAY_NAMES[cell[0]]} {heat.mode === "saat" ? `${cell[1]}:00` : `${cell[1]}. saat`}
+                </b>
+                : {Math.round(sc.minutes)} dk çalışıldı, başarı %{Math.round((sc.success / sc.minutes) * 100)}
+              </>
+            ) : (
+              <>
+                <b>
+                  {DAY_NAMES[cell[0]]} {cell[1]}
+                </b>
+                : veri yok
+              </>
+            )
+          ) : (
+            <span className="muted">Ayrıntı için bir hücreye dokun.</span>
+          )}
+        </p>
+        <HeatLegend />
+      </div>
     </div>
   );
 }
@@ -168,11 +174,11 @@ export default function AnalizPanel({ days }: { days: number }) {
           <h2 className="font-semibold">Planlanan ve gerçekleşen · {weekly ? "haftalık" : "günlük"}</h2>
           <span className="muted flex items-center gap-3 text-xs">
             <span>
-              <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-brand-600/40" />
+              <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: PLANNED_BG }} />
               Planlanan
             </span>
             <span>
-              <span className="mr-1 inline-block h-2 w-2 rounded-sm bg-pink-600" />
+              <span className="mr-1 inline-block h-2.5 w-2.5 rounded-sm" style={{ background: ACTUAL_BG }} />
               Gerçekleşen
             </span>
           </span>

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import Modal from "@/components/Modal";
 import QuickAdd from "@/components/QuickAdd";
 import TaskItem from "@/components/TaskItem";
+import { AnimatePresence, ListItem } from "@/components/motion";
 import { onChanged, toast } from "@/components/toast";
 import { addDays, api, relDay, useApi, ymd } from "@/lib/client";
 import { PRIORITY_COLOR, PRIORITY_LABEL, TIME_PREFS, type Project, type Task } from "@/lib/types";
@@ -242,11 +243,12 @@ export default function TasksPage() {
             <h3 className={`mb-1 px-2 text-sm font-semibold ${g.key === "Gecikmiş" ? "text-red-600" : ""}`}>
               {g.key} <span className="muted font-normal">· {g.items.length}</span>
             </h3>
+            <AnimatePresence initial={false}>
             {g.items.map((t) => {
               const s = subs(t.id);
               return (
+                <ListItem key={t.id}>
                 <TaskItem
-                  key={t.id}
                   task={t}
                   project={projects.data?.find((p) => p.id === t.project_id)}
                   assigneeLabel={isShared(t) ? ownerLabel(t) : undefined}
@@ -254,8 +256,10 @@ export default function TasksPage() {
                   onClick={() => setEditing(t)}
                   subCount={{ done: s.filter((x) => x.status === "done").length, total: s.length }}
                 />
+                </ListItem>
               );
             })}
+            </AnimatePresence>
           </div>
         ))}
       </section>

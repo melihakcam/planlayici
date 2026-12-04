@@ -5,7 +5,9 @@ import Link from "next/link";
 import { fmtMinutes, fmtTime } from "@/lib/client";
 import type { Progress } from "@/lib/progress";
 import type { EventRow, Task } from "@/lib/types";
+import { CountUp } from "./motion";
 import { Ring } from "./Ring";
+import SeriRozeti from "./SeriRozeti";
 
 function greeting(h: number) {
   if (h < 6) return "İyi geceler";
@@ -74,7 +76,9 @@ export default function TodayHero({
       <span className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-fuchsia-300/30 blur-3xl" aria-hidden />
       <div className="relative grid gap-5 p-5 md:grid-cols-[auto_1fr] md:p-7 lg:grid-cols-[auto_1fr_auto]">
         <Ring value={score} size={132} stroke={12} color="#ffffff" track="rgb(255 255 255 / 0.25)" label={`Günlük hedefin yüzde ${Math.round(score * 100)} tamamlandı`}>
-          <span className="text-3xl font-extrabold tabular-nums tracking-tight">{Math.round(score * 100)}%</span>
+          <span className="text-3xl font-extrabold tabular-nums tracking-tight">
+            <CountUp value={Math.round(score * 100)} />%
+          </span>
           <span className="text-[11px] font-medium text-white/80">günlük hedef</span>
         </Ring>
 
@@ -92,8 +96,9 @@ export default function TodayHero({
               </p>
             )}
           </div>
+          <SeriRozeti tone="light" />
           <div className="flex flex-wrap gap-2">
-            <Link href={cta.href} className="btn cta-pulse bg-white px-5 text-[15px] text-violet-700 shadow-lg hover:bg-white/90">
+            <Link href={cta.href} className="btn cta-pulse bg-white px-5 text-[15px] text-brand-700 shadow-lg hover:bg-white/90">
               <CtaIcon size={18} /> {cta.label}
             </Link>
             <button className="btn border border-white/40 text-white hover:bg-white/15" onClick={onNewEvent}>
@@ -107,9 +112,18 @@ export default function TodayHero({
             icon={<Timer size={16} />}
             tone=""
             label="Odak"
-            value={`${p?.focusMinutes ?? 0}/${p?.focusGoal ?? 120} dk`}
+            value={
+              <>
+                <CountUp value={p?.focusMinutes ?? 0} />/{p?.focusGoal ?? 120} dk
+              </>
+            }
           />
-          <Mini icon={<Star size={16} />} tone="" label="En önemli" value={`${p?.topDone ?? 0}/${p?.topTotal ?? 0}`} />
+          <Mini icon={<Star size={16} />} tone="" label="En önemli" value={
+              <>
+                <CountUp value={p?.topDone ?? 0} />/{p?.topTotal ?? 0}
+              </>
+            }
+          />
           <Mini icon={<Target size={16} />} tone="" label="Boş zaman" value={fmtMinutes(freeMin)} />
         </dl>
       </div>
@@ -117,7 +131,7 @@ export default function TodayHero({
   );
 }
 
-function Mini({ icon, tone, label, value }: { icon: React.ReactNode; tone: string; label: string; value: string }) {
+function Mini({ icon, tone, label, value }: { icon: React.ReactNode; tone: string; label: string; value: React.ReactNode }) {
   return (
     <div className="rounded-2xl bg-white/15 px-3 py-2 ring-1 ring-white/25 backdrop-blur-md">
       <dt className={`flex items-center gap-1.5 text-xs font-semibold text-white/85 ${tone}`}>

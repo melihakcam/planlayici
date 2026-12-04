@@ -6,6 +6,8 @@ import { emitChanged, toast } from "@/components/toast";
 import { api, useApi, WEEKDAYS_SHORT } from "@/lib/client";
 import CaptureCard from "@/components/CaptureCard";
 import PushCard from "@/components/PushCard";
+import ThemePicker from "@/components/ThemePicker";
+import type { ThemeId } from "@/lib/tema";
 import type { CalendarRow } from "@/lib/types";
 
 type GoogleStatus = {
@@ -23,6 +25,7 @@ type GoogleStatus = {
 
 type Settings = {
   planMode: "oneri" | "otomatik";
+  theme: ThemeId;
   notify: import("@/lib/settings").Settings["notify"];
   workStart: string;
   workEnd: string;
@@ -164,6 +167,16 @@ export default function SettingsPage() {
           <span className="muted block text-xs">Gmail, Drive, Notion, ClickUp ve Slack&apos;ten işleri otomatik al.</span>
         </span>
       </a>
+
+      {form && (
+        <ThemePicker
+          theme={form.theme}
+          onPick={(id) => {
+            set({ theme: id });
+            api("/api/settings", { method: "PUT", body: { theme: id } }).catch((e) => toast((e as Error).message, "error"));
+          }}
+        />
+      )}
 
       {/* Google Takvim */}
       <section className="card space-y-4">

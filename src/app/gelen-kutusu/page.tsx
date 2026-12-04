@@ -2,6 +2,8 @@
 
 import { Archive, CalendarClock, CalendarPlus, Check, Clock, ExternalLink, Flag, Inbox, Plus, Timer, User, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
+import { EmptyInbox } from "@/components/Illustrations";
+import { AnimatePresence, m } from "@/components/motion";
 import { emitChanged, onChanged, toast } from "@/components/toast";
 import { addDays, api, relDay, useApi, ymd } from "@/lib/client";
 import { onPending, pendingCount } from "@/lib/capture";
@@ -134,17 +136,27 @@ export default function InboxPage() {
       )}
       {!items.loading && list.length === 0 && (
         <div className="panel rounded-2xl border p-8 text-center">
+          <EmptyInbox className="mx-auto mb-3 h-28 w-auto" />
           <p className="font-semibold">Gelen kutusu boş</p>
           <p className="muted mt-1 text-sm">Aklına bir şey gelince N tuşuna ya da + düğmesine bas.</p>
         </div>
       )}
       <ul className="space-y-3">
+        <AnimatePresence initial={false}>
         {list.map((it) => {
           const p = parseTask(it.text);
           const sg = suggest(it.text, it.info);
           const confident = Boolean(p.due || p.duration);
           return (
-            <li key={it.id} className="panel rounded-2xl border p-4">
+            <m.li
+              key={it.id}
+              layout="position"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, x: 40, transition: { duration: 0.18 } }}
+              transition={{ duration: 0.22 }}
+              className="panel rounded-2xl border p-4"
+            >
               <p className="font-medium">{it.text}</p>
               {it.url && /^https?:\/\//.test(it.url) && (
                 <a href={it.url} target="_blank" rel="noopener noreferrer" className="muted mt-0.5 flex items-center gap-1 break-all text-xs underline">
@@ -179,9 +191,10 @@ export default function InboxPage() {
                   <Archive size={16} /> Arşivle
                 </button>
               </div>
-            </li>
+            </m.li>
           );
         })}
+        </AnimatePresence>
       </ul>
     </div>
   );

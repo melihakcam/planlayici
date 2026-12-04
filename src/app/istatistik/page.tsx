@@ -5,6 +5,8 @@ import { useState } from "react";
 import AnalizPanel from "@/components/AnalizPanel";
 import CoachCard from "@/components/CoachCard";
 import { fmtDate, fmtMinutes, useApi } from "@/lib/client";
+import { BRAND_BG, ColumnChart, GrowBar, type Col } from "@/components/charts";
+import { CountUp } from "@/components/motion";
 
 type Day = { date: string; tasks: number; focus: number; eventHours: number; habits: number; habitsPlanned: number };
 type Stats = {
@@ -41,12 +43,13 @@ export default function StatsPage() {
       ) : (
         <>
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Tile label="Tamamlanan görev" value={String(data.totals.tasks)} sub={`${days} günde`} />
-            <Tile label="Odak süresi" value={fmtMinutes(data.totals.focus)} sub={`günde ort. ${fmtMinutes(Math.round(data.totals.focus / days))}`} />
-            <Tile label="Takvimdeki etkinlik" value={`${data.totals.eventHours} sa`} sub={`${days} günde`} />
+            <Tile label="Tamamlanan görev" value={String(data.totals.tasks)} num={data.totals.tasks} sub={`${days} günde`} />
+            <Tile label="Odak süresi" value={fmtMinutes(data.totals.focus)} num={data.totals.focus} format={(n) => fmtMinutes(Math.round(n))} sub={`günde ort. ${fmtMinutes(Math.round(data.totals.focus / days))}`} />
+            <Tile label="Takvimdeki etkinlik" value={`${data.totals.eventHours} sa`} num={data.totals.eventHours} format={(n) => `${Math.round(n)} sa`} sub={`${days} günde`} />
             <Tile
               label="Açık görev"
               value={String(data.totals.open)}
+              num={data.totals.open}
               sub={data.totals.overdue ? `⚠ ${data.totals.overdue} gecikmiş` : "gecikmiş yok"}
             />
           </section>
@@ -79,12 +82,10 @@ export default function StatsPage() {
               {data.habits.map((h) => (
                 <div key={h.id} className="flex items-center gap-3">
                   <span className="w-6 text-center text-lg">{h.icon}</span>
-                  <span className="w-40 truncate text-sm">{h.name}</span>
-                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.08]">
-                    <div className="h-full rounded-full bg-brand-600" style={{ width: `${Math.round(h.rate * 100)}%` }} />
-                  </div>
-                  <span className="w-12 text-right text-sm tabular-nums">%{Math.round(h.rate * 100)}</span>
-                  <span className="flex w-14 items-center justify-end gap-0.5 text-xs font-semibold text-streak-600 dark:text-streak-500" aria-label={`${h.streak} günlük seri`}><Flame size={12} fill="currentColor" aria-hidden /> {h.streak}</span>
+                  <span className="w-24 truncate text-sm sm:w-40">{h.name}</span>
+                  <GrowBar className="flex-1" pct={Math.round(h.rate * 100)} bg="var(--chart-a)" />
+                  <span className="w-10 text-right text-sm tabular-nums">%{Math.round(h.rate * 100)}</span>
+                  <span className="flex w-10 items-center justify-end gap-0.5 text-xs font-semibold text-streak-600 dark:text-streak-500" aria-label={`${h.streak} günlük seri`}><Flame size={12} fill="currentColor" aria-hidden /> {h.streak}</span>
                 </div>
               ))}
             </div>
@@ -95,11 +96,11 @@ export default function StatsPage() {
   );
 }
 
-function Tile({ label, value, sub }: { label: string; value: string; sub: string }) {
+function Tile({ label, value, sub, num, format }: { label: string; value: string; sub: string; num?: number; format?: (n: number) => string }) {
   return (
     <div className="card">
       <p className="muted text-xs">{label}</p>
-      <p className="mt-1 text-2xl font-bold tracking-tight">{value}</p>
+      <p className="mt-1 text-2xl font-bold tracking-tight tabular-nums">{num != null ? <CountUp value={num} format={format} /> : value}</p>
       <p className="muted mt-0.5 text-xs">{sub}</p>
     </div>
   );
@@ -118,49 +119,30 @@ function BarChart({
   format: (v: number) => string;
   max?: number;
 }) {
-  const [hover, setHover] = useState<number | null>(null);
   const vals = days.map(value);
   const top = max ?? Math.max(1, ...vals);
-  const labelEvery = days.length > 30 ? 14 : days.length > 14 ? 5 : days.length > 7 ? 2 : 1;
-  const h = hover ?? vals.length - 1;
-
+  const total = vals.reduce((a, b) => a + b, 0);
+  const cols: Col[] = days.map((d, i) => ({
+    key: d.date,
+    label: fmtDate(d.date, { day: "numeric", month: days.length > 14 ? "short" : undefined }),
+    bars: [{ v: vals[i], bg: BRAND_BG }],
+    tip: (
+      <>
+        <b className="block">{fmtDate(d.date, { day: "numeric", month: "long" })}</b>
+        {format(vals[i])}
+      </>
+    ),
+  }));
   return (
     <section className="card">
-      <div className="mb-3 flex items-baseline justify-between gap-2">
+      <div className="mb-4 flex items-baseline justify-between gap-2">
         <h2 className="font-semibold">{title}</h2>
-        <p className="text-sm">
-          <span className="font-semibold tabular-nums">{format(vals[h] ?? 0)}</span>{" "}
-          <span className="muted text-xs">{fmtDate(days[h]?.date ?? "", { day: "numeric", month: "short" })}</span>
+        <p className="muted text-xs">
+          bugün <span className="font-semibold text-[var(--text)] tabular-nums">{format(vals[vals.length - 1] ?? 0)}</span>
+          {max == null && <> · toplam {format(total)}</>}
         </p>
       </div>
-      <div className="relative h-40" onMouseLeave={() => setHover(null)}>
-        {/* Kılavuz çizgileri */}
-        {[0, 0.5, 1].map((g) => (
-          <div key={g} className="absolute inset-x-0 border-t border-dashed border-theme" style={{ bottom: `${g * 100}%` }} />
-        ))}
-        <div className="absolute inset-0 flex items-end gap-[2px]">
-          {vals.map((v, i) => (
-            <div
-              key={days[i].date}
-              className="flex h-full flex-1 cursor-default items-end"
-              onMouseEnter={() => setHover(i)}
-              title={`${fmtDate(days[i].date, { day: "numeric", month: "long" })}: ${format(v)}`}
-            >
-              <div
-                className={`mx-auto w-full max-w-6 rounded-t-[4px] transition-opacity ${hover !== null && hover !== i ? "opacity-40" : ""}`}
-                style={{ height: `${(v / top) * 100}%`, minHeight: v > 0 ? 2 : 0, background: "linear-gradient(to top, #7c3aed, #db2777)" }}
-              />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="muted mt-1 flex gap-[2px] text-[10px]">
-        {days.map((d, i) => (
-          <span key={d.date} className="flex-1 text-center">
-            {(days.length - 1 - i) % labelEvery === 0 ? fmtDate(d.date, { day: "numeric", month: days.length > 14 ? "short" : undefined }) : ""}
-          </span>
-        ))}
-      </div>
+      <ColumnChart cols={cols} max={top} ariaLabel={title} />
     </section>
   );
 }

@@ -1,7 +1,11 @@
 import type { MetadataRoute } from "next";
+import { cookies } from "next/headers";
+import { themeOf } from "@/lib/tema";
 
 /** Telefona "ana ekrana ekle" ile uygulama gibi kurulum (PWA) */
-export default function manifest(): MetadataRoute.Manifest {
+export default async function manifest(): Promise<MetadataRoute.Manifest> {
+  // Seçili tema çerezden okunur: kurulu uygulamanın üst çubuğu temayı izler
+  const t = themeOf((await cookies()).get("palette")?.value);
   return {
     name: "Planlayıcı",
     short_name: "Planlayıcı",
@@ -11,8 +15,8 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#f8fafc",
-    theme_color: "#7c3aed",
+    background_color: t.bg[0],
+    theme_color: t.meta,
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },

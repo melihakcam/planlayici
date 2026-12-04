@@ -6,6 +6,9 @@ import CoachCard from "@/components/CoachCard";
 import HaftaOzet from "@/components/HaftaOzet";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { ColumnChart, type Col } from "@/components/charts";
+import { CountUp } from "@/components/motion";
+import SeriRozeti from "@/components/SeriRozeti";
 import { emitChanged, toast } from "@/components/toast";
 import { api, fmtDate, fmtMinutes, relDay, useApi } from "@/lib/client";
 import type { ProjectStats } from "@/lib/types";
@@ -86,13 +89,15 @@ export default function WeekPage() {
         </div>
       </header>
 
+      {offset === 0 && <SeriRozeti tone="dark" />}
+
       {!w ? (
         <div className="space-y-3" aria-busy="true" aria-label="Yükleniyor"><div className="skeleton h-28" /><div className="skeleton h-28" /><div className="skeleton h-28" /></div>
       ) : (
         <>
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Tile label="Tamamlanan iş" value={String(w.done.length)} />
-            <Tile label="Odak süresi" value={fmtMinutes(w.focusTotal)} />
+            <Tile label="Tamamlanan iş" value={String(w.done.length)} num={w.done.length} />
+            <Tile label="Odak süresi" value={fmtMinutes(w.focusTotal)} num={w.focusTotal} format={(n) => fmtMinutes(Math.round(n))} />
             <Tile label="Alışkanlık başarısı" value={w.habitRate == null ? "–" : `%${Math.round(w.habitRate * 100)}`} />
             <Tile label="Ruh hali" value={w.moodAvg == null ? "–" : `${MOOD[Math.round(w.moodAvg)]} ${w.moodAvg}`} />
           </section>
@@ -111,18 +116,31 @@ export default function WeekPage() {
                 </span>
               </span>
             </div>
-            <div className="grid grid-cols-7 gap-2">
-              {w.days.map((d) => (
-                <div key={d.date} className="flex flex-col items-center gap-1" title={`${d.taskHours} sa görev, ${d.busyHours} sa etkinlik, ${d.tasks} iş tamamlandı`}>
-                  <div className="flex h-28 w-full max-w-10 flex-col-reverse gap-[2px]">
-                    <div className="rounded-b-[4px] bg-slate-400" style={{ height: `${(d.busyHours / maxH) * 100}%` }} />
-                    <div className="rounded-t-[4px] bg-brand-600" style={{ height: `${(d.taskHours / maxH) * 100}%` }} />
-                  </div>
-                  <span className="text-xs font-medium">{fmtDate(d.date, { weekday: "short" })}</span>
-                  <span className="muted text-[10px]">{d.tasks ? `✓ ${d.tasks}` : "·"}</span>
-                </div>
-              ))}
-            </div>
+            <ColumnChart
+              mode="stack"
+              height={150}
+              max={maxH}
+              ariaLabel="Günlerin doluluğu"
+              yLabel={(v) => `${Math.round(v * 10) / 10} sa`}
+              cols={w.days.map<Col>((d) => ({
+                key: d.date,
+                label: fmtDate(d.date, { weekday: "short" }),
+                bars: [
+                  { v: d.busyHours, bg: "#94a3b8" },
+                  { v: d.taskHours, bg: "linear-gradient(to top, var(--g2), var(--g3))" },
+                ],
+                tip: (
+                  <>
+                    <b className="block">{fmtDate(d.date, { weekday: "long", day: "numeric", month: "long" })}</b>
+                    Görev blokları: {d.taskHours} sa
+                    <br />
+                    Diğer etkinlikler: {d.busyHours} sa
+                    <br />
+                    Tamamlanan iş: {d.tasks}
+                  </>
+                ),
+              }))}
+            />
           </section>
 
           {offset === 0 && <CoachCard />}
@@ -201,11 +219,11 @@ export default function WeekPage() {
   );
 }
 
-function Tile({ label, value }: { label: string; value: string }) {
+function Tile({ label, value, num, format }: { label: string; value: string; num?: number; format?: (n: number) => string }) {
   return (
     <div className="card">
       <p className="muted text-xs">{label}</p>
-      <p className="mt-1 text-2xl font-bold tracking-tight">{value}</p>
+      <p className="mt-1 text-2xl font-bold tracking-tight tabular-nums">{num != null ? <CountUp value={num} format={format} /> : value}</p>
     </div>
   );
 }

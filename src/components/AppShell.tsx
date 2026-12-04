@@ -35,6 +35,8 @@ import Modal from "./Modal";
 import CaptureForm from "./CaptureForm";
 import { clearQueue, flushQueue, onPending, pendingCount } from "@/lib/capture";
 import { emitChanged, onChanged, toast, type ToastKind } from "./toast";
+import { MotionProvider, PageTransition } from "./motion";
+import { applyTheme, isThemeId, syncThemeColor } from "@/lib/tema";
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
@@ -79,8 +81,17 @@ const SYNC_EVERY_MS = 5 * 60_000;
 export default function AppShell({ children }: { children: React.ReactNode }) {
   // Giriş sayfasında menü, senkron ve bildirimler çalışmaz.
   const p0 = usePathname();
-  if (p0 === "/giris" || p0 === "/gizlilik") return <main className="px-4">{children}</main>;
-  return <Shell>{children}</Shell>;
+  if (p0 === "/giris" || p0 === "/gizlilik")
+    return (
+      <MotionProvider>
+        <main className="px-4">{children}</main>
+      </MotionProvider>
+    );
+  return (
+    <MotionProvider>
+      <Shell>{children}</Shell>
+    </MotionProvider>
+  );
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
@@ -105,7 +116,14 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => setMoreOpen(false), [path]);
 
-  useEffect(() => setDark(document.documentElement.classList.contains("dark")), []);
+  useEffect(() => {
+    const el = document.documentElement;
+    const read = () => setDark(el.classList.contains("dark"));
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(el, { attributes: true, attributeFilter: ["class"] });
+    return () => mo.disconnect();
+  }, []);
 
   const toggleTheme = () => {
     const next = !dark;
@@ -114,7 +132,17 @@ function Shell({ children }: { children: React.ReactNode }) {
     try {
       localStorage.setItem("theme", next ? "dark" : "light");
     } catch {}
+    syncThemeColor();
   };
+
+  // Kullanıcının kayıtlı teması (başka cihazda seçilmiş olabilir) açılışta uygulanır
+  useEffect(() => {
+    api<{ theme?: string }>("/api/settings")
+      .then((s) => {
+        if (isThemeId(s.theme) && s.theme !== document.documentElement.getAttribute("data-theme")) applyTheme(s.theme);
+      })
+      .catch(() => {});
+  }, []);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -380,7 +408,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             </a>
           </div>
         )}
-        <div key={path} className="page-enter">{children}</div>
+        <PageTransition id={path}>{children}</PageTransition>
       </main>
 
       {/* Mobil alt menü: 4 ana sayfa + "Daha" */}

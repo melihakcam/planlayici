@@ -3,6 +3,8 @@
 import { CalendarClock, Check, Clock, Flag, Layers, Repeat, Star } from "lucide-react";
 import { fmtMinutes, fmtTime, relDay, ymd } from "@/lib/client";
 import { PRIORITY_COLOR, PRIORITY_LABEL, type Project, type Task } from "@/lib/types";
+import { taskCelebrate } from "@/lib/kutlama";
+import { useRef } from "react";
 import { emitChanged } from "./toast";
 
 export default function TaskItem({
@@ -26,7 +28,9 @@ export default function TaskItem({
   const overdue = !done && task.due && task.due < today;
   const isTop = task.top_date === today;
 
+  const box = useRef<HTMLSpanElement>(null);
   const toggle = async () => {
+    if (!done) taskCelebrate(box.current);
     await onToggle();
     emitChanged();
   };
@@ -46,6 +50,7 @@ export default function TaskItem({
         aria-pressed={done}
       >
         <span
+          ref={box}
           className={`grid h-6 w-6 place-items-center rounded-full border-2 transition duration-150 group-hover:scale-105 ${done ? "animate-pop" : ""}`}
           style={{ borderColor: PRIORITY_COLOR[task.priority], background: done ? PRIORITY_COLOR[task.priority] : undefined }}
         >
