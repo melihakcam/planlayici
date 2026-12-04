@@ -66,6 +66,11 @@ export async function applyUndo(id: string, now = Date.now()) {
     snap.kind === "yenidenplan"
       ? run("INSERT INTO plan_hold (user_id, event_id, created_ms) VALUES (@me, ?, ?) ON CONFLICT (user_id, event_id) DO NOTHING", [eventId, now])
       : Promise.resolve();
+  // Görevin "ana blok" bağlantısı silinen bloğu gösteriyordu; yeni bloğa geri bağla (başka blok bağlandıysa dokunma).
+  const relink = (b: { id: string; taskId: string; linked?: boolean }, newId: string) =>
+    b.linked
+      ? run("UPDATE tasks SET event_id = ? WHERE id = ? AND (event_id IS NULL OR event_id = ?) AND (user_id = @me OR project_id IN (SELECT id FROM projects WHERE shared = 1))", [newId, b.taskId, b.id])
+      : Promise.resolve();
   try {
     let removed = 0;
     let restored = 0;
@@ -95,6 +100,7 @@ export async function applyUndo(id: string, now = Date.now()) {
           auto: true,
         });
         restored++;
+        await relink(b, ev.id);
         await hold(ev.id);
       } catch {
         // Takvim artık yazılabilir değilse varsayılan takvime yazmayı dene
@@ -109,7 +115,10 @@ export async function applyUndo(id: string, now = Date.now()) {
           taskId: b.taskId,
           auto: true,
         }).catch(() => null);
-        if (ev) await hold(ev.id);
+        if (ev) {
+          await relink(b, ev.id);
+          await hold(ev.id);
+        }
       }
     }
     if (ops.dropOutcomeEventIds.length) {

@@ -1,5 +1,5 @@
 import webpush from "web-push";
-import { addDays, all, FIRST_USER_ID, get, me, nowIso, parseYmd, run, runAs, ymd } from "./db";
+import { addDays, all, FIRST_USER_ID, get, me, nowIso, parseYmd, run, runAs, tryLock, ymd } from "./db";
 import { notifyAllowed } from "./engine/notify";
 import { getDayState } from "./gun";
 import { generateBrief, getBrief, type BriefKey } from "./ozet";
@@ -96,8 +96,18 @@ const tomorrowOf = (date: string) => ymd(addDays(parseYmd(date), 1));
 /** Bu anahtarla daha önce bildirim gönderildi mi? (gereksiz hesaplamayı önlemek için) */
 const sent = async (key: string) => Boolean(await get("SELECT 1 FROM push_log WHERE key = ?", [`${me()}:${key}`]));
 
-/** Tüm kullanıcılar için şu an gönderilmesi gereken bildirimleri yollar. */
-export async function tick(now = Date.now()) {
+const TICK_LOCK = 727275;
+
+/** Tüm kullanıcılar için şu an gönderilmesi gereken bildirimleri yollar. Aynı anda ikinci bir tick çalışmaz. */
+export async function tick(now = Date.now()): Promise<{ due: number; sent: number; skipped?: boolean }> {
+  let result = { due: 0, sent: 0 };
+  const got = await tryLock(TICK_LOCK, async () => {
+    result = await tickAll(now);
+  });
+  return got ? result : { due: 0, sent: 0, skipped: true };
+}
+
+async function tickAll(now: number) {
   let dueCount = 0;
   let sent = 0;
   // Hesap yoksa (ilk kurulum beklenirken) eski tek kullanıcılı verinin sahibi "owner" için çalışır.
@@ -218,7 +228,14 @@ async function tickUser(now: number) {
   if (n.planTime && dueAt(at(dayDate, n.planTime), now, WIDE_LOOKBACK) && allowStrict) {
     const plan = await get<{ planned_at: string | null }>("SELECT planned_at FROM daily_plans WHERE user_id = @me AND date = ?", [planDate]);
     if (!plan?.planned_at && !(await sent(`plan:${planDate}`)) && !(await sent(`yarin:${planDate}`))) {
-      const auto = s.planMode === "otomatik" ? await autoTomorrow(now) : null;
+      let auto: Awaited<ReturnType<typeof autoTomorrow>> | null = null;
+      if (s.planMode === "otomatik") {
+        try {
+          auto = await autoTomorrow(now);
+        } catch (e) {
+          console.error("[tick] otomatik yarın planı", (e as Error).message);
+        }
+      }
       if (auto)
         out.push({
           strict: true,
@@ -235,16 +252,20 @@ async function tickUser(now: number) {
 
   // 3b) Otomatik mod: kayan işler kendiliğinden yeniden planlanır, bildirimde tek dokunuşla geri alma bağlantısı olur
   if (s.planMode === "otomatik" && allowStrict) {
-    const r = await autoReplan(AUTO_GRACE);
-    if (r)
-      out.push({
-        strict: true,
-        key: `replan:${r.undoId}`,
-        title: "Planın güncellendi",
-        body: `${r.label} · geri al`,
-        url: `/?geri=${r.undoId}`,
-        tag: "replan",
-      });
+    try {
+      const r = await autoReplan(AUTO_GRACE);
+      if (r)
+        out.push({
+          strict: true,
+          key: `replan:${r.undoId}`,
+          title: "Planın güncellendi",
+          body: `${r.label} · geri al`,
+          url: `/?geri=${r.undoId}`,
+          tag: "replan",
+        });
+    } catch (e) {
+      console.error("[tick] otomatik yeniden plan", (e as Error).message);
+    }
   }
 
   // 3c) Özetler: sabah (Güne başla'dan sonra), gün içi (iki saat), akşam
@@ -260,8 +281,12 @@ async function tickUser(now: number) {
   ];
   for (const x of summaries) {
     if (!x.ok || !allowStrict || (await sent(x.key))) continue;
-    const b = await generateBrief(x.brief, now);
-    out.push({ strict: true, key: x.key, title: b.push.title, body: b.push.body, url: b.href, tag: x.brief });
+    try {
+      const b = await generateBrief(x.brief, now);
+      out.push({ strict: true, key: x.key, title: b.push.title, body: b.push.body, url: b.href, tag: x.brief });
+    } catch (e) {
+      console.error("[tick] özet", x.brief, (e as Error).message);
+    }
   }
 
   // 4) Alışkanlıklar: belirlenen saat aralığında, hedefe ulaşılana kadar N dakikada bir
@@ -295,6 +320,8 @@ async function tickUser(now: number) {
   for (const m of out) {
     // Sessiz saat / uyanmadan önce: gönderilmez, anahtar da harcanmaz (izin çıkınca tekrar denenir)
     if (!allow(m.strict)) continue;
+    // Anahtar yokken anahtar harcanmaz; VAPID sonradan eklenirse bildirim gider
+    if (!pushReady()) continue;
     if (!(await claim(m.key))) continue;
     count += await sendToAll(m);
   }
