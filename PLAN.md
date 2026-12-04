@@ -5,7 +5,7 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 
 ## İlkeler
 1. **Sıfır sürtünme:** Bir şeyi yazmak 3 saniyeden kısa sürmeli. Süre/öncelik girilmezse makul varsayılan.
-2. **Öner → onayla:** Takvim habersiz değişmez. Uygulama önerir, kullanıcı tek dokunuşla kabul eder.
+2. **Habersiz değişiklik yok:** Varsayılan: uygulama önerir, kullanıcı onaylar. Otomatik modda plan kendiliğinden kurulur ama her değişiklik bildirilir ve tek dokunuşla geri alınır.
 3. **Kendini kalibre eden plan:** Tahmin ile gerçek süre karşılaştırılır, kişisel düzeltme çarpanı öğrenilir.
 4. **Ücretsiz:** LLM / ücretli API yok. Akıllı kısım kural ve istatistik tabanlı.
 5. **Suçluluk üretme:** Devreden işler birikmez; "bırak / küçült / yeniden planla" seçenekleri sunulur.
@@ -50,6 +50,29 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 - [x] Enerji-odak ısı haritası (saat × gün)
 - [x] Kural tabanlı koç cümleleri ("X'i 3 kez erteledin, küçültmek ister misin?")
 - [x] Haftalık özet: proje başına saat, hedefin gerisinde kalanlar, sürekli kayan işler
+
+## Faz 5: Otomatik plan, özetler, bildirim
+- [ ] Planlama modu (Ayarlar): **Otomatik kur + geri al** ya da **Öner, ben onaylayayım**
+- [ ] **Akşam: yarının planı (zorunlu adım)**: akşam bildirimi gelir, yarının planı kurulur; Güne başla deyince uyanma saatine göre kaydırılır
+- [ ] Sabah özeti: ders/iş saatleri, boş süre, en önemli 3 iş, en verimli saat, dikkat edilecekler (kural tabanlı cümleler)
+- [ ] Gün içi kısa durum (öğlen + ikindi): biten işler, plan ne kadar geride, ne kaydırıldı
+- [ ] Akşam özeti: biten / devreden, haftalık gidişat, yarın için öneri
+- [ ] Otomatik modda iş kayınca plan kendiliğinden yeniden kurulur, bildirim: "planın güncellendi, geri al"
+- [ ] Tüm bildirimler 5 dk'lık dış zamanlayıcı (tick) üzerinden; sessiz saatler, bildirim türlerini açma/kapama
+
+## Faz 6: Her yerden yakalama
+- [ ] Akıllı link işleme: paylaşılan linkin başlığını oku; içinde tarih / son gün varsa (anket, form, etkinlik) görevi ya da takvim etkinliğini hazır doldur, tek dokunuşla onayla
+- [ ] Telefonda Paylaş menüsü (WhatsApp dahil: mesaja uzun bas, Paylaş, Planlayıcı)
+- [ ] Chrome eklentisi: sayfayı ya da seçili yazıyı gelen kutusuna / takvime gönder (WhatsApp Web için de çalışır)
+- [ ] (İsteğe bağlı) Yer imi düğmesi
+
+## Faz 7: Bağlantılar (ücretsiz API'ler, tek "Bağlantılar" sayfası)
+- [ ] Gmail: yalnızca "Planlayıcı" etiketli ya da yıldızlı postalar gelen kutusuna düşer
+- [ ] Notion: seçilen veritabanındaki işler görevlere aktarılır
+- [ ] ClickUp: sana atanan işler görevlere aktarılır
+- [ ] Slack: kaydettiğin mesajlar gelen kutusuna düşer
+- [ ] Google Drive: seninle paylaşılan dosyalar ve sana atanan yorumlar gelen kutusuna düşer
+- [ ] Her bağlantının son eşitleme zamanı ve hata durumu `/api/health`'te
 
 ---
 
