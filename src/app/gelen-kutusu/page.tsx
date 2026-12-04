@@ -11,6 +11,7 @@ import { PRIORITY_LABEL, type Project, type Task, type TimePref } from "@/lib/ty
 import type { User as UserT } from "@/lib/users";
 
 const PREF: Record<string, string> = { sabah: "Sabah", ogle: "Öğle", aksam: "Akşam" };
+const SOURCE_NAME: Record<string, string> = { gmail: "Gmail", drive: "Google Drive", slack: "Slack" };
 const tr = (s: string) => s.toLocaleLowerCase("tr");
 
 function prefOf(p: ParsedTask): TimePref | null {
@@ -114,6 +115,11 @@ export default function InboxPage() {
           return (
             <li key={it.id} className="panel rounded-2xl border p-4">
               <p className="font-medium">{it.text}</p>
+              {it.url && /^https:\/\//.test(it.url) && (
+                <a href={it.url} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs underline muted">
+                  Kaynağı aç ({SOURCE_NAME[it.source] ?? it.source})
+                </a>
+              )}
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                 {p.due && <span className="chip bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-100"><CalendarClock size={12} aria-hidden /> {relDay(p.due)}</span>}
                 {(p.time || p.timePref) && <span className={chip}><Clock size={12} aria-hidden /> {p.time ?? PREF[p.timePref!]}</span>}

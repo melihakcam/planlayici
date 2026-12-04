@@ -67,12 +67,12 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 - [ ] (İsteğe bağlı) Yer imi düğmesi
 
 ## Faz 7: Bağlantılar (ücretsiz API'ler, tek "Bağlantılar" sayfası)
-- [ ] Gmail: yalnızca "Planlayıcı" etiketli ya da yıldızlı postalar gelen kutusuna düşer
-- [ ] Notion: seçilen veritabanındaki işler görevlere aktarılır
-- [ ] ClickUp: sana atanan işler görevlere aktarılır
-- [ ] Slack: kaydettiğin mesajlar gelen kutusuna düşer
-- [ ] Google Drive: seninle paylaşılan dosyalar ve sana atanan yorumlar gelen kutusuna düşer
-- [ ] Her bağlantının son eşitleme zamanı ve hata durumu `/api/health`'te
+- [x] Gmail: yalnızca "Planlayıcı" etiketli ya da yıldızlı postalar gelen kutusuna düşer
+- [x] Notion: seçilen veritabanındaki işler görevlere aktarılır
+- [x] ClickUp: sana atanan işler görevlere aktarılır
+- [x] Slack: kaydettiğin mesajlar gelen kutusuna düşer
+- [x] Google Drive: seninle paylaşılan dosyalar gelen kutusuna düşer (atanan yorumlar geniş izin istediği için alınmadı)
+- [x] Her bağlantının son eşitleme zamanı ve hata durumu `/api/health`'te
 
 ---
 

@@ -6,6 +6,8 @@ export type InboxItem = {
   source: string;
   created_at: string;
   processed_at: string | null;
+  /** Kaynağa geri bağlantı (Bağlantılar'dan gelen öğelerde) */
+  url?: string | null;
 };
 
 const SOURCES = ["yakala", "paylas", "kisayol"];
@@ -13,7 +15,7 @@ const SOURCES = ["yakala", "paylas", "kisayol"];
 /** İşlenmemiş öğeler, en yeni üstte. */
 export function listInbox(): Promise<InboxItem[]> {
   return all<InboxItem>(
-    "SELECT id, text, source, created_at, processed_at FROM inbox_items WHERE user_id = @me AND processed_at IS NULL ORDER BY created_at DESC LIMIT 200",
+    "SELECT id, text, source, created_at, processed_at, url FROM inbox_items WHERE user_id = @me AND processed_at IS NULL ORDER BY created_at DESC LIMIT 200",
   );
 }
 

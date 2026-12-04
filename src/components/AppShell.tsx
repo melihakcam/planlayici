@@ -14,6 +14,7 @@ import {
   GraduationCap,
   Inbox,
   LayoutDashboard,
+  Plug,
   LogOut,
   Moon,
   MoreHorizontal,
@@ -59,8 +60,9 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     ],
   },
 ];
+const CONNECTIONS_NAV: NavItem = { href: "/baglantilar", label: "Bağlantılar", icon: Plug };
 const SETTINGS_NAV: NavItem = { href: "/ayarlar", label: "Ayarlar", icon: Settings };
-const NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_NAV];
+const NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), CONNECTIONS_NAV, SETTINGS_NAV];
 /** Mobil alt menü: en sık kullanılanlar (≤ 5 öğe kuralı: 4 + Daha) */
 const MOBILE_MAIN = ["/", "/planla", "/gorevler", "/projeler"];
 
@@ -335,6 +337,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
         <div className="space-y-1 border-t border-theme pt-3">
+          {navLink(CONNECTIONS_NAV)}
           {navLink(SETTINGS_NAV)}
           <GoogleBadge status={status} syncing={syncing} onSync={() => sync(true)} />
           <button onClick={toggleTheme} className="btn-ghost w-full justify-start border-0 font-medium">
