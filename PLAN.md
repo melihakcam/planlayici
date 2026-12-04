@@ -74,6 +74,13 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 - [x] Google Drive: seninle paylaşılan dosyalar gelen kutusuna düşer (atanan yorumlar geniş izin istediği için alınmadı)
 - [x] Her bağlantının son eşitleme zamanı ve hata durumu `/api/health`'te
 
+## Faz 8: Görsel yenileme (kullanmak keyifli olsun)
+- [ ] Canlı animasyonlar (Motion kütüphanesi): sayfa geçişleri, kartların akışı, sürükle-bırakta yumuşak hareket, dolan ilerleme halkaları; prefers-reduced-motion'a uyar
+- [ ] Kutlama ve seri: iş bitince küçük konfeti/titreşim, gün hedefine ulaşınca kutlama, "üst üste N gün planladın" serisi
+- [ ] Daha güzel grafikler: analiz ve haftalık sayfada animasyonlu, dokununca detay gösteren grafikler; daha canlı enerji haritası
+- [ ] Tema seçimi: birkaç renk teması + koyu tema (Ayarlar), uygulama ikonu ve açılış ekranı
+- [ ] Telefonda ve bilgisayarda hız: animasyonlar akıcı, sayfa açılışı yavaşlamaz
+
 ---
 
 ## Fikir kutusu (faz dışı, sonra değerlendirilecek)
