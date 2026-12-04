@@ -144,6 +144,13 @@ Adresi telefonda açın, kullanıcı adı ve şifrenizle girin ve ana ekrana ekl
 - **iPhone (Safari):** Paylaş → **Ana Ekrana Ekle**
 - **Android (Chrome):** ⋮ menüsü → **Ana ekrana ekle**
 
+### Adım 4 — Her yerden yakalama
+- **Paylaş menüsü:** Telefonda uygulama ana ekrandayken WhatsApp'ta mesaja uzun bas → Paylaş → Planlayıcı. Mesaj gelen kutusuna düşer; içinde tarih ya da saat varsa ("yarın 15:00 toplantı") hazır bir görev/etkinlik önerisi çıkar.
+- **Link önerisi:** Paylaşılan bağlantının başlığı sunucuda okunur (yalnızca http/https; özel ve yerel adresler engelli; 5 sn, 512 KB, en çok 3 yönlendirme, çerezsiz). Sayfada son gün ya da etkinlik zamanı varsa gelen kutusunda "Görev: … · son gün 12 Ara" ya da "Etkinlik: 14 Ara 19:00" önerisi çıkar; **Ekle**'ye basmadan hiçbir şey eklenmez.
+- **Chrome eklentisi:** `extension/` klasörü; kurulum için `extension/README.md`. Ayarlar → *Yakalama anahtarları*'ndan kişisel anahtar oluşturulur (bir kez gösterilir, yalnızca özeti saklanır). Eklenti `POST /api/yakala` ucuna `Authorization: Bearer <anahtar>` ile `{text, url, title, selection}` gönderir; dakikada en çok 30 kayıt.
+- **Yer imi düğmesi:** Ayarlar'daki düğme yer imleri çubuğuna sürüklenir; başka bir sitedeki sayfa uygulamaya taşınırken eklemeden önce onay sorulur. Bazı siteler (sıkı içerik güvenlik politikası) yer imi betiğini engelleyebilir; orada eklentiyi kullan.
+- Yeni ortam değişkeni gerekmez.
+
 ## 4. Teknik notlar
 - **Teknoloji:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, FullCalendar 6, PostgreSQL
 - **Veritabanı:** `DATABASE_URL` tanımlıysa PostgreSQL'e (Supabase) bağlanır. Boşsa bilgisayarda kurulum gerektirmeyen yerel PostgreSQL (PGlite, `data/pglite`) kullanılır.

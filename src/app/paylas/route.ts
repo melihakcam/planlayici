@@ -5,7 +5,10 @@ import { addInbox } from "@/lib/inbox";
 
 export const dynamic = "force-dynamic";
 
-/** PWA paylaşım hedefi: telefonda Paylaş → Planlayıcı. Başlık, metin ve bağlantı gelen kutusuna düşer. */
+/**
+ * Paylaşım hedefi: telefonda Paylaş → Planlayıcı (WhatsApp mesajları metin olarak, tarayıcı paylaşımları bağlantı olarak gelir)
+ * ve yer imi düğmesi. Başlık, metin ve bağlantı gelen kutusuna düşer; bağlantının başlığı ve tarihleri okunup öneri hazırlanır.
+ */
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const userId = await sessionUserId(req);
@@ -14,13 +17,20 @@ export async function GET(req: Request) {
     login.searchParams.set("next", url.pathname + url.search);
     return NextResponse.redirect(login);
   }
-  // Başka bir site kullanıcının gelen kutusuna metin bırakamasın: paylaşım tarayıcıdan ya da uygulamanın kendisinden gelmeli.
+  const get = (k: string) => (url.searchParams.get(k) ?? "").trim();
+  // Başka bir site kullanıcının gelen kutusuna kendiliğinden metin bırakamasın: paylaşım tarayıcıdan ya da uygulamanın kendisinden gelmeli.
+  // Başka sitedeki yer imi düğmesi gibi çapraz site gezintileri ise kullanıcıya onaylatılır.
   const site = req.headers.get("sec-fetch-site");
-  if (site && site !== "none" && site !== "same-origin") return NextResponse.redirect(new URL("/gelen-kutusu", url), 303);
-  const parts = ["title", "text", "url"].map((k) => (url.searchParams.get(k) ?? "").trim()).filter(Boolean);
-  // Bir parça başka birinin içindeyse (ör. bağlantı hem metinde hem url'de) tekrarlama.
-  const unique = parts.filter((p, i) => !parts.some((q, j) => j !== i && q.includes(p) && (q !== p || j < i)));
-  const text = unique.join(" — ");
-  if (text) await runAs(userId, () => addInbox({ text, source: "paylas" }));
+  if (site && site !== "none" && site !== "same-origin") {
+    const ask = new URL("/paylas/onay", url);
+    for (const k of ["title", "text", "url"]) if (get(k)) ask.searchParams.set(k, get(k).slice(0, 1500));
+    return NextResponse.redirect(ask, 303);
+  }
+  const { title, text, url: link } = { title: get("title"), text: get("text"), url: get("url") };
+  if (title || text || link) {
+    try {
+      await runAs(userId, () => addInbox({ title, text, url: link, source: "paylas" }));
+    } catch {}
+  }
   return NextResponse.redirect(new URL("/gelen-kutusu", url), 303);
 }

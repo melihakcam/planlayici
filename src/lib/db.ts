@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 15;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -146,6 +146,24 @@ CREATE TABLE IF NOT EXISTS journal (
 
 /** Gelecekteki şema değişiklikleri buraya sürüm sırasıyla eklenir. */
 const MIGRATIONS: Record<number, string> = {
+  // faz5 için ayrıldı
+  14: "SELECT 1",
+  // Her yerden yakalama: kişisel yakalama anahtarları (yalnızca özet saklanır), gelen kutusunda bağlantı ve link bilgisi
+  15: `
+    CREATE TABLE IF NOT EXISTS capture_tokens (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      prefix TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      last_used_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_capture_tokens_user ON capture_tokens(user_id);
+    ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS url TEXT;
+    ALTER TABLE inbox_items ADD COLUMN IF NOT EXISTS info TEXT;
+    CREATE INDEX IF NOT EXISTS idx_inbox_source ON inbox_items(user_id, source, created_at);
+  `,
   // Güvenlik ve kişiye özel gün planı: oturum sürümü, hesap kotası, giriş denemeleri, görev-gün tablosu.
   // tasks.planned_date / top_date sütunları korunur ama artık kullanılmaz; değerler task_day'e kopyalanır.
   10: `
