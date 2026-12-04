@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -216,6 +216,36 @@ const MIGRATIONS: Record<number, string> = {
     ALTER TABLE events ADD COLUMN IF NOT EXISTS auto_plan INTEGER NOT NULL DEFAULT 0;
     UPDATE events SET auto_plan = 1 WHERE auto_plan = 0 AND task_id IS NOT NULL AND description LIKE '%Planlayıcı tarafından otomatik planlandı.%';
     CREATE INDEX IF NOT EXISTS idx_events_auto_plan ON events(user_id, end_ms) WHERE auto_plan = 1 AND deleted = 0;
+  `,
+  // Otomatik plan: geri alma görüntüleri (24 saat) ve günün özetleri (sabah / gün içi / akşam)
+  14: `
+    CREATE TABLE IF NOT EXISTS plan_undo (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      label TEXT NOT NULL,
+      snapshot TEXT NOT NULL,
+      created_ms BIGINT NOT NULL,
+      expires_ms BIGINT NOT NULL,
+      used_ms BIGINT
+    );
+    CREATE INDEX IF NOT EXISTS idx_plan_undo_user ON plan_undo(user_id, created_ms);
+    CREATE TABLE IF NOT EXISTS briefs (
+      user_id TEXT NOT NULL,
+      date TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      content TEXT NOT NULL,
+      created_ms BIGINT NOT NULL,
+      PRIMARY KEY (user_id, date, kind)
+    );
+    CREATE INDEX IF NOT EXISTS idx_briefs_user ON briefs(user_id, created_ms);
+    -- Geri alınan otomatik yeniden planın blokları: otomatik mod bunları bir daha kendiliğinden taşımaz
+    CREATE TABLE IF NOT EXISTS plan_hold (
+      user_id TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      created_ms BIGINT NOT NULL,
+      PRIMARY KEY (user_id, event_id)
+    );
   `,
   // Gelen kutusu: yakalanan her şey önce buraya düşer; görevde enerji etiketi
   11: `

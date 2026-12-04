@@ -4,6 +4,8 @@ import { CalendarCheck, Coffee, Minus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import CapacityCard from "@/components/CapacityCard";
 import MorningPlan from "@/components/MorningPlan";
+import TomorrowPlan from "@/components/TomorrowPlan";
+import UndoCard from "@/components/UndoCard";
 import { emitChanged, toast } from "@/components/toast";
 import { addDays, api, fmtDate, fmtTime, useApi, ymd } from "@/lib/client";
 
@@ -32,10 +34,17 @@ export default function PlanPage() {
   const [tab, setTab] = useState<Tab>("bugun");
   const week = useApi<PlanData>(`/api/oturum?date=${today}`);
 
-  // Bu hafta için hiç proje seçilmemişse önce haftalık seçim açılır
+  // Bildirimden gelinirse (?sekme=yarin) Yarın sekmesi açılır; bu hafta için hiç proje seçilmemişse haftalık seçim açılır
+  const [fromLink, setFromLink] = useState(false);
   useEffect(() => {
-    if (week.data && !week.data.projects.some((p) => p.selected)) setTab("hafta");
-  }, [week.data]);
+    if (new URLSearchParams(window.location.search).get("sekme") === "yarin") {
+      setTab("yarin");
+      setFromLink(true);
+    }
+  }, []);
+  useEffect(() => {
+    if (!fromLink && week.data && !week.data.projects.some((p) => p.selected)) setTab("hafta");
+  }, [week.data, fromLink]);
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -220,6 +229,8 @@ function DayPlanner({ date, isToday, onGoWeek }: { date: string; isToday: boolea
   return (
     <div className="stagger space-y-6">
       {isToday && <MorningPlan />}
+      {!isToday && <UndoCard />}
+      {!isToday && <TomorrowPlan />}
       <CapacityCard offset={isToday ? 0 : 1} />
       <section className="card lift space-y-3">
         <h2 className="text-lg font-bold">{dayLabel} kaçtan kaça boşsun?</h2>

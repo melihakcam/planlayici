@@ -4,11 +4,14 @@ import { CalendarClock, Check, Flame, MapPin, Star } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import BlockOutcome, { type OutcomeKey } from "@/components/BlockOutcome";
+import BriefCard from "@/components/BriefCard";
 import CapacityCard from "@/components/CapacityCard";
 import CoachCard from "@/components/CoachCard";
 import GunSonu from "@/components/GunSonu";
 import EventModal, { type EventDraft } from "@/components/EventModal";
 import GuneBasla from "@/components/GuneBasla";
+import KaydirCard from "@/components/KaydirCard";
+import UndoCard from "@/components/UndoCard";
 import PostponedCard from "@/components/PostponedCard";
 import ReplanCard from "@/components/ReplanCard";
 import QuickAdd from "@/components/QuickAdd";
@@ -102,6 +105,14 @@ export default function TodayPage() {
       />
 
       <GuneBasla />
+
+      {/* Otomatik modda yapılan değişiklikler: tek dokunuşla geri al */}
+      <UndoCard />
+
+      {/* Güne başla'dan sonra akşam kurulan planın uyanma saatine göre kaydırılması (Öner modu) */}
+      <KaydirCard />
+
+      <BriefCard />
 
       {/* Gün kaydıysa yeniden plan önerisi: onay olmadan hiçbir şey değişmez */}
       <ReplanCard missed={status.data?.missed ?? 0} />

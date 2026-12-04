@@ -25,8 +25,8 @@ export default function GuneBasla() {
   const call = async (body: Record<string, unknown>, ok: string) => {
     setBusy(true);
     try {
-      await api("/api/gun", { body });
-      toast(ok, "success");
+      const r = await api<{ shift?: { moved: number } | null }>("/api/gun", { body });
+      toast(r.shift?.moved ? `${ok}. Plan uyanma saatine göre kaydırıldı, geri alabilirsin` : ok, "success");
       emitChanged();
       gun.reload();
     } catch (e) {

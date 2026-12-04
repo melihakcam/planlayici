@@ -119,9 +119,62 @@ export default function PushCard({ notify, onChange }: { notify: Notify; onChang
           <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.deadlines} onChange={(e) => set({ deadlines: e.target.checked })} />
         </label>
         <label className="flex min-h-11 items-center justify-between gap-3">
-          <span className="text-sm">&quot;Yarını planla&quot; hatırlatması (boş = kapalı)</span>
+          <span className="text-sm">Blok bitince &quot;Bitti / Yarım / Yapmadım&quot;</span>
+          <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.blockEnd} onChange={(e) => set({ blockEnd: e.target.checked })} />
+        </label>
+        <label className="flex min-h-11 items-center justify-between gap-3">
+          <span className="text-sm">Sabah özeti (Güne başla&apos;dan sonra)</span>
+          <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.morning} onChange={(e) => set({ morning: e.target.checked })} />
+        </label>
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-3">
+          <label className="flex items-center gap-3 text-sm">
+            <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.status} onChange={(e) => set({ status: e.target.checked })} />
+            Gün içi durum (öğlen ve ikindi)
+          </label>
+          <span className="flex items-center gap-2">
+            <input type="time" className="input w-28" value={notify.statusTimes[0]} onChange={(e) => set({ statusTimes: [e.target.value, notify.statusTimes[1]] })} aria-label="Birinci durum saati" />
+            <input type="time" className="input w-28" value={notify.statusTimes[1]} onChange={(e) => set({ statusTimes: [notify.statusTimes[0], e.target.value] })} aria-label="İkinci durum saati" />
+          </span>
+        </div>
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-3">
+          <label className="flex items-center gap-3 text-sm">
+            <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.evening} onChange={(e) => set({ evening: e.target.checked })} />
+            Akşam özeti
+          </label>
+          <input type="time" className="input w-32" value={notify.eveningTime} onChange={(e) => set({ eveningTime: e.target.value })} aria-label="Akşam özeti saati" />
+        </div>
+        <label className="flex min-h-11 items-center justify-between gap-3">
+          <span className="text-sm">&quot;Yarını planla&quot; bildirimi (boş = kapalı)</span>
           <input type="time" className="input w-32" value={notify.planTime} onChange={(e) => set({ planTime: e.target.value })} />
         </label>
+        <div className="space-y-2 rounded-xl border border-theme p-3">
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-3">
+            <label className="flex items-center gap-3 text-sm">
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-violet-600"
+                checked={notify.quiet !== null}
+                onChange={(e) => set({ quiet: e.target.checked ? { from: "00:30", to: "07:30" } : null })}
+              />
+              Sessiz saatler
+            </label>
+            {notify.quiet && (
+              <span className="flex items-center gap-2">
+                <input type="time" className="input w-28" value={notify.quiet.from} onChange={(e) => set({ quiet: { from: e.target.value, to: notify.quiet!.to } })} aria-label="Sessiz saat başlangıcı" />
+                <span className="muted">–</span>
+                <input type="time" className="input w-28" value={notify.quiet.to} onChange={(e) => set({ quiet: { from: notify.quiet!.from, to: e.target.value } })} aria-label="Sessiz saat bitişi" />
+              </span>
+            )}
+          </div>
+          <label className="flex min-h-11 items-center justify-between gap-3">
+            <span className="text-sm">Güne başla&apos;ya basmadıysan en erken bildirim saati</span>
+            <input type="time" className="input w-32" value={notify.latestWake} onChange={(e) => set({ latestWake: e.target.value })} />
+          </label>
+          <p className="muted text-xs">
+            Güne başla&apos;ya bastıysan ve gün sürüyorsa uyanık sayılırsın: sessiz saatlerde de bildirim gelir. Basmadıysan özetler, son tarihler ve plan
+            hatırlatması yukarıdaki saatten önce gelmez. Ders, oturum ve blok bitişi bildirimleri yalnızca sessiz saatlere uyar.
+          </p>
+        </div>
         <p className="muted text-xs">Alışkanlık hatırlatmaları (ör. 30 dakikada bir su) her alışkanlığın kendi ayarından açılır. Değişikliklerden sonra aşağıdan Kaydet&apos;e bas.</p>
       </div>
     </section>
