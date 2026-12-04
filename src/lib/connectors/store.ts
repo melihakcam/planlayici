@@ -3,8 +3,9 @@ import { getTask, createTask, updateTask } from "../tasks";
 import { listUsers } from "../users";
 import { decryptCreds, encryptCreds } from "./crypto";
 import { CONNECTORS, isService } from "./index";
+import { SYNC_TIMEOUT_MS, syncTimeoutFor, withTimeout } from "./timeout";
 import { planItems, type KnownMap } from "./plan";
-import { ConnectorError, MAX_ITEMS, SYNC_EVERY_MS, type ConnectorCtx, type ConnectorItem, type ServiceId } from "./types";
+import { MAX_ITEMS, SYNC_EVERY_MS, type ConnectorCtx, type ConnectorItem, type ServiceId } from "./types";
 
 type Row = {
   user_id: string;
@@ -24,7 +25,6 @@ export type ConnectionStatus = {
   config: Record<string, string>;
 };
 
-const SYNC_TIMEOUT_MS = 25_000;
 const parse = (s: string): Record<string, string> => {
   try {
     return JSON.parse(s) as Record<string, string>;
@@ -59,22 +59,11 @@ export async function updateConfig(service: ServiceId, config: Record<string, st
   await run("UPDATE connections SET config = ?, cursor = NULL WHERE user_id = @me AND service = ?", [JSON.stringify(config), service]);
 }
 
-/** Bağlantıyı siler; Google için yenileme anahtarı iptal edilmeye çalışılır. İçe aktarılan görevler/kutu öğeleri kalır. */
+/**
+ * Bağlantıyı siler (yalnızca yerel kayıt). Google izni iptal edilmez: aynı uygulama izni takvim bağlantısını da kullanır.
+ * İçe aktarılan görevler/kutu öğeleri kalır.
+ */
 export async function removeConnection(service: ServiceId) {
-  const row = await get<Row>("SELECT * FROM connections WHERE user_id = @me AND service = ?", [service]);
-  if (row && (service === "gmail" || service === "drive")) {
-    try {
-      const c = decryptCreds(row.credentials);
-      if (c.refresh_token) {
-        await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(c.refresh_token)}`, {
-          method: "POST",
-          signal: AbortSignal.timeout(5000),
-        });
-      }
-    } catch {
-      // iptal edilemese de yerel kayıt silinir
-    }
-  }
   await run("DELETE FROM connections WHERE user_id = @me AND service = ?", [service]);
 }
 
@@ -141,27 +130,43 @@ async function applyItems(service: ServiceId, items: ConnectorItem[]) {
   return imported;
 }
 
-const withTimeout = <T>(p: Promise<T>, ms: number) =>
-  Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new ConnectorError("Eşitleme zaman aşımına uğradı")), ms))]);
-
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Bilinmeyen hata").slice(0, 300);
 
+/** Kimlik bilgilerini kaydetmeden dener (geçici bağlamla); hata olursa fırlatır. */
+export async function testCredentials(service: ServiceId, creds: Record<string, string>, config: Record<string, string>) {
+  await withTimeout(
+    (signal) =>
+      CONNECTORS[service].fetchNew({
+        userId: me(),
+        creds,
+        config,
+        since: null,
+        known: async () => new Set<string>(),
+        saveCreds: async () => {},
+        signal,
+      }),
+    SYNC_TIMEOUT_MS,
+  );
+}
+
 /** Geçerli kullanıcı için tek bağlantıyı eşitler. Hata dışarı fırlamaz; durum satıra yazılır. */
-export async function syncConnection(service: ServiceId, now = Date.now()): Promise<{ imported: number; error: string | null }> {
+export async function syncConnection(service: ServiceId, now = Date.now(), timeoutMs = SYNC_TIMEOUT_MS): Promise<{ imported: number; error: string | null }> {
   const row = await get<Row>("SELECT * FROM connections WHERE user_id = @me AND service = ?", [service]);
   if (!row) return { imported: 0, error: "Bağlantı yok" };
   try {
-    const ctx: ConnectorCtx = {
+    const makeCtx = (signal: AbortSignal): ConnectorCtx => ({
       userId: me(),
       creds: decryptCreds(row.credentials),
       config: parse(row.config),
       since: row.cursor,
       known: async (ids) => new Set((await knownMap(service, ids)).keys()),
       saveCreds: async (c) => {
+        if (signal.aborted) return;
         await run("UPDATE connections SET credentials = ? WHERE user_id = @me AND service = ?", [encryptCreds(c), service]);
       },
-    };
-    const res = await withTimeout(CONNECTORS[service].fetchNew(ctx), SYNC_TIMEOUT_MS);
+      signal,
+    });
+    const res = await withTimeout((signal) => CONNECTORS[service].fetchNew(makeCtx(signal)), Math.max(1, timeoutMs));
     const imported = await applyItems(service, res.items);
     await run("UPDATE connections SET cursor = ?, last_sync_ms = ?, last_attempt_ms = ?, last_error = NULL WHERE user_id = @me AND service = ?", [
       res.cursor ?? row.cursor,
@@ -181,7 +186,7 @@ export async function syncConnection(service: ServiceId, now = Date.now()): Prom
  * Tick içinden: son denemesinin üzerinden 15 dakika geçen bağlantıları eşitler.
  * Bir servisin hatası ötekileri etkilemez; toplam süre bütçesi aşılırsa kalanlar sonraki tick'e kalır.
  */
-export async function syncDueConnections(now = Date.now(), budgetMs = 40_000) {
+export async function syncDueConnections(now = Date.now(), budgetMs = 20_000) {
   const stop = Date.now() + budgetMs;
   const rows = await all<{ user_id: string; service: string }>(
     `SELECT user_id, service FROM connections WHERE last_attempt_ms IS NULL OR last_attempt_ms <= ?
@@ -195,7 +200,9 @@ export async function syncDueConnections(now = Date.now(), budgetMs = 40_000) {
   for (const r of rows) {
     if (Date.now() > stop) break;
     if (!isService(r.service) || !live.has(r.user_id)) continue;
-    const res = await runAs(r.user_id, () => syncConnection(r.service as ServiceId, now)).catch((e) => ({ imported: 0, error: msg(e) }));
+    const remaining = stop - Date.now();
+    if (remaining <= 0) break;
+    const res = await runAs(r.user_id, () => syncConnection(r.service as ServiceId, now, syncTimeoutFor(remaining))).catch((e) => ({ imported: 0, error: msg(e) }));
     synced++;
     imported += res.imported;
     if (res.error) failed++;

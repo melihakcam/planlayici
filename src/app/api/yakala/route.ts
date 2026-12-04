@@ -4,7 +4,7 @@ import { addInbox, processInbox } from "@/lib/inbox";
 import { suggest } from "@/lib/oneri";
 import { createTask } from "@/lib/tasks";
 import { recentCaptureCount, userForToken } from "@/lib/tokens";
-import { isExtensionOrigin } from "@/lib/tokenutil";
+import { isExtensionOrigin, trustedIp } from "@/lib/tokenutil";
 import { countAttempt, LockedError } from "@/lib/users";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +43,7 @@ export async function POST(req: Request) {
     const userId = await userForToken(req.headers.get("authorization"));
     if (!userId) {
       // Anahtar tahmin etmeye karşı: IP başına yanlış deneme sınırı.
-      const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "bilinmiyor";
+      const ip = trustedIp(req);
       try {
         await countAttempt(`yakala:${ip}`);
       } catch (e) {

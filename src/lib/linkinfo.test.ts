@@ -16,7 +16,7 @@ test("özel ve yerel IPv4 aralıkları engellenir", () => {
 });
 
 test("IPv6 özel aralıkları ve IPv4-eşlemeli adresler engellenir", () => {
-  for (const ip of ["::", "::1", "fe80::1", "fe80::1%eth0", "fc00::1", "fd12:3456::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:10.0.0.1", "::ffff:a9fe:a9fe", "64:ff9b::7f00:1", "2002:7f00:1::1", "2001:db8::1", "[::1]", "::127.0.0.1", "0:0:0:0:0:0:0:1"]) {
+  for (const ip of ["::", "::1", "fe80::1", "fe80::1%eth0", "fc00::1", "fd12:3456::1", "ff02::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::ffff:10.0.0.1", "::ffff:a9fe:a9fe", "64:ff9b::7f00:1", "2002:7f00:1::1", "2001:db8::1", "[::1]", "::127.0.0.1", "0:0:0:0:0:0:0:1", "64:ff9b:1::1", "64:ff9b:1:0:0:0:808:808"]) {
     assert.equal(isBlockedIp(ip), true, ip);
   }
   for (const ip of ["2606:4700:4700::1111", "2001:4860:4860::8888", "::ffff:8.8.8.8", "::ffff:808:808", "64:ff9b::808:808"]) {

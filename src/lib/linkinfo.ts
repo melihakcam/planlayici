@@ -82,6 +82,7 @@ export function isBlockedIp(ip: string): boolean {
   if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return true; // ::/96 (::1 ve IPv4 uyumlu)
   if (g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0xffff) return blockedV4(v4FromGroups(g6, g7)); // IPv4-eşlemeli
   if (g0 === 0x64 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) return blockedV4(v4FromGroups(g6, g7)); // NAT64
+  if (g0 === 0x64 && g1 === 0xff9b && g2 === 1) return true; // yerel kullanımlı NAT64 (64:ff9b:1::/48): tümü engellenir
   if (g0 === 0x2002) return blockedV4(v4FromGroups(g1, g2)); // 6to4
   if ((g0 & 0xfe00) === 0xfc00) return true; // fc00::/7 benzersiz yerel
   if ((g0 & 0xffc0) === 0xfe80) return true; // fe80::/10 bağlantı-yerel

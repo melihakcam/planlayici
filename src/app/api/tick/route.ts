@@ -14,13 +14,13 @@ export const maxDuration = 60;
  */
 export async function GET(req: Request) {
   if (!hasCronSecret(req)) return json({ error: "Yetkisiz" }, 401);
-  // Bağlantı eşitlemesi bildirimden bağımsız çalışır; hatası ötekini bozmaz.
+  if (!pushReady()) return json({ error: "Bildirim anahtarları tanımlı değil" }, 500);
+  // Önce bildirimler gider; bağlantı eşitlemesi kalan süreyle (~20 sn) çalışır ve hatası ötekini bozmaz.
+  const r = await tick();
   const sync = await syncDueConnections().catch((e) => {
     console.error("[bağlantı eşitleme]", (e as Error).message);
     return { synced: 0, failed: 0, imported: 0 };
   });
-  if (!pushReady()) return json({ error: "Bildirim anahtarları tanımlı değil", sync }, 500);
-  const r = await tick();
   await markRun("last_tick", JSON.stringify({ ...r, sync }));
   return json({ ok: true, ...r, sync, at: new Date().toISOString() });
 }

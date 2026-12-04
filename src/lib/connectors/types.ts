@@ -23,6 +23,8 @@ export type ConnectorCtx = {
   known: (ids: string[]) => Promise<Set<string>>;
   /** Yenilenen kimlik bilgilerini (ör. erişim anahtarı) şifreli kaydeder */
   saveCreds: (creds: Record<string, string>) => Promise<void>;
+  /** Zaman aşımında iptal edilir (bağlayıcı isteklerine verilebilir) */
+  signal?: AbortSignal;
 };
 
 export type FetchResult = { items: ConnectorItem[]; cursor: string | null };

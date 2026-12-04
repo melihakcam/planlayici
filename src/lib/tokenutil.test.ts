@@ -11,7 +11,7 @@ export async function resolve(specifier, context, next) {
 `));
 
 const spec = "./tokenutil.ts";
-const { bearer, hashToken, isExtensionOrigin, looksLikeToken, newToken, tokenMatches } = (await import(spec)) as typeof import("./tokenutil");
+const { bearer, hashToken, isExtensionOrigin, looksLikeToken, newToken, tokenMatches, trustedIp } = (await import(spec)) as typeof import("./tokenutil");
 
 test("anahtar biçimi ve benzersizlik", () => {
   const a = newToken();
@@ -57,4 +57,11 @@ test("CORS: yalnızca eklenti kaynakları", () => {
   assert.equal(isExtensionOrigin("https://evil.example"), false);
   assert.equal(isExtensionOrigin("chrome-extension://abcdefghijklmnopabcdefghijklmnop.evil.com"), false);
   assert.equal(isExtensionOrigin(null), false);
+});
+
+test("trustedIp: x-real-ip önde, yoksa son vekil adımı", () => {
+  const h = (o: Record<string, string>) => ({ headers: { get: (k: string) => o[k] ?? null } });
+  assert.equal(trustedIp(h({ "x-real-ip": "1.2.3.4", "x-forwarded-for": "9.9.9.9, 1.2.3.4" })), "1.2.3.4");
+  assert.equal(trustedIp(h({ "x-forwarded-for": "6.6.6.6, 1.2.3.4" })), "1.2.3.4");
+  assert.equal(trustedIp(h({})), "bilinmiyor");
 });

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { AUTH_COOKIE, makeSession, safeEqual, sessionSecret } from "@/lib/auth";
+import { trustedIp } from "@/lib/tokenutil";
 import { body, json, sessionUserId, setSessionCookie } from "@/lib/http";
 import {
   bumpSessionVersion,
@@ -25,8 +26,10 @@ async function startSession(user: User) {
   return res;
 }
 
-const clientIp = (req: Request) =>
-  (req.headers.get("x-forwarded-for")?.split(",")[0] || req.headers.get("x-real-ip") || "yerel").trim();
+const clientIp = (req: Request) => {
+  const ip = trustedIp(req);
+  return ip === "bilinmiyor" ? "yerel" : ip;
+};
 
 /** Hiç kullanıcı yoksa giriş sayfası "İlk hesabı oluştur" gösterir; kurulum anahtarı gerekir. */
 export async function GET() {

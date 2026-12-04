@@ -126,7 +126,7 @@ function Card({ s, keyReady, googleReady, reload }: { s: Service; keyReady: bool
               <Unplug size={16} /> Bağlantıyı kes
             </button>
           </div>
-          <p className="muted text-xs">Bağlantıyı kesmek daha önce aktarılan görev ve notlara dokunmaz.</p>
+          <p className="muted text-xs">Bağlantıyı kesmek daha önce aktarılan görev ve notlara dokunmaz. Google iznini tamamen kaldırmak istersen myaccount.google.com/permissions adresinden kaldırabilirsin.</p>
         </>
       ) : (
         <>

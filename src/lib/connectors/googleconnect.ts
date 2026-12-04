@@ -17,7 +17,7 @@ export async function connectGoogleService(service: "gmail" | "drive", code: str
       redirect_uri: redirectUri(),
     }),
   });
-  if (tok.scope && !tok.scope.includes(GOOGLE_SCOPES[service])) throw new Error("izin-eksik");
+  if (!tok.scope || !tok.scope.includes(GOOGLE_SCOPES[service])) throw new Error("izin-eksik");
   if (!tok.refresh_token) throw new Error("Google yenileme anahtarı vermedi");
   await saveConnection(
     service,

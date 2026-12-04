@@ -1,6 +1,6 @@
 import { connectorKeyReady } from "@/lib/connectors/crypto";
 import { cleanLabel, isService, validateInput } from "@/lib/connectors/service";
-import { removeConnection, saveConnection, syncConnection, updateConfig } from "@/lib/connectors/store";
+import { removeConnection, saveConnection, syncConnection, testCredentials, updateConfig } from "@/lib/connectors/store";
 import { body, json, route } from "@/lib/http";
 import { get } from "@/lib/db";
 
@@ -23,14 +23,15 @@ export const POST = route<Ctx>(async (req, ctx) => {
   if (service === "drive") return json({ error: "Drive Google ile bağlanır" }, 400);
   if (!connectorKeyReady()) return json({ error: "Sunucuda CONNECTOR_KEY tanımlı değil" }, 503);
   const { creds, config } = validateInput(service, input);
+  // Önce doğrula: yanlış anahtar, çalışan bir bağlantının kaydını ezmesin.
+  try {
+    await testCredentials(service, creds, config);
+  } catch (e) {
+    return json({ error: (e instanceof Error ? e.message : "Bağlanılamadı").slice(0, 300) }, 400);
+  }
   await saveConnection(service, creds, config);
   const r = await syncConnection(service);
-  if (r.error) {
-    // Anahtar ya da ayar yanlışsa bağlantı kaydı tutulmaz.
-    await removeConnection(service);
-    return json({ error: r.error }, 400);
-  }
-  return json({ ok: true, imported: r.imported });
+  return json({ ok: true, imported: r.imported, ...(r.error ? { warning: r.error } : {}) });
 });
 
 export const DELETE = route<Ctx>(async (_req, ctx) => {
