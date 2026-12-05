@@ -75,7 +75,7 @@ export default function QuickAdd({
           <span className="muted text-xs font-medium">Süre</span>
           <DurationPicker
             value={{ hours: Math.floor((picked ?? p.duration ?? 30) / 60), minutes: (picked ?? p.duration ?? 30) % 60 }}
-            maxHours={12}
+            maxHours={24}
             onChange={(d) => setPicked(d.hours * 60 + d.minutes)}
           />
         </div>

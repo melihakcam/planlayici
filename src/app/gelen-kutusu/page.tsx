@@ -150,12 +150,9 @@ export default function InboxPage() {
           return (
             <m.li
               key={it.id}
-              layout="position"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
+              initial={false}
               exit={{ opacity: 0, x: 40, transition: { duration: 0.18 } }}
-              transition={{ duration: 0.22 }}
-              className="panel rounded-2xl border p-4"
+              className="panel rise-in rounded-2xl border p-4"
             >
               <p className="font-medium">{it.text}</p>
               {it.url && /^https?:\/\//.test(it.url) && (

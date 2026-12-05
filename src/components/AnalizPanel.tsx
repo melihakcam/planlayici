@@ -3,7 +3,6 @@
 import { Fragment, useState, useEffect } from "react";
 import { ACTUAL_BG, ColumnChart, GrowBar, HeatLegend, PLANNED_BG, heatColor, type Col } from "./charts";
 import { EmptyChart } from "./Illustrations";
-import { m } from "./motion";
 import { fmtDate, fmtMinutes, useApi } from "@/lib/client";
 import type { DayTotals, Deviation, Heatmap } from "@/lib/engine/analytics";
 
@@ -38,6 +37,7 @@ function PlanBars({ rows, label }: { rows: { key: string; label: string; planned
   const cols: Col[] = rows.map((r) => ({
     key: r.key,
     label: r.label,
+    aria: `${r.label}: planlanan ${fmtMinutes(r.planned)}, gerçekleşen ${fmtMinutes(r.actual)}`,
     bars: [
       { v: r.planned, bg: PLANNED_BG },
       { v: r.actual, bg: ACTUAL_BG },
@@ -114,16 +114,13 @@ function HeatGrid({ heat }: { heat: Heatmap }) {
     const t = c.minutes > 0 ? Math.min(1, c.minutes / maxMin) * (0.4 + 0.6 * rate) : 0;
     const on = sel === `${r}:${h}`;
     return (
-      <m.button
+      <button
         type="button"
         key={`${r}:${h}`}
         onClick={() => setSel(on ? null : `${r}:${h}`)}
         aria-label={c.minutes > 0 ? `${n} ${h}: ${Math.round(c.minutes)} dk, başarı %${Math.round(rate * 100)}` : `${n} ${h}: veri yok`}
-        className={`${narrow ? "h-7" : "aspect-[1/0.85] min-h-[18px]"} rounded-[6px] outline-none ring-offset-1 ${on ? "ring-2 ring-[var(--primary)]" : "focus-visible:ring-2 focus-visible:ring-[var(--primary)]"}`}
-        style={{ background: c.minutes > 0 ? heatColor(Math.max(0.08, t)) : "color-mix(in srgb, currentColor 5%, transparent)" }}
-        initial={{ opacity: 0, scale: 0.6 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.25, delay: Math.min((r + ci) * 0.012, 0.3) }}
+        className={`${narrow ? "h-7" : "aspect-[1/0.85] min-h-[18px]"} rounded-[6px] cell-in outline-none ring-offset-1 ${on ? "ring-2 ring-[var(--primary)]" : "focus-visible:ring-2 focus-visible:ring-[var(--primary)]"}`}
+        style={{ background: c.minutes > 0 ? heatColor(Math.max(0.08, t)) : "color-mix(in srgb, currentColor 5%, transparent)", animationDelay: `${Math.min((r + ci) * 12, 300)}ms` }}
       />
     );
   };

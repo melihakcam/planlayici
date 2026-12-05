@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, useApi } from "@/lib/client";
 import type { EventRow, ProjectStats } from "@/lib/types";
 import type { User } from "@/lib/users";
@@ -33,11 +33,11 @@ import Modal from "./Modal";
 import CaptureForm from "./CaptureForm";
 import { clearQueue, flushQueue, onPending, pendingCount } from "@/lib/capture";
 import { emitChanged, onChanged, toast } from "./toast";
-import { Toaster } from "./rare/toast";
+import ToasterHost from "./ToasterHost";
 import UndoToasts from "./UndoToasts";
 import BounceSidebar from "./rare/bounce-sidebar";
 import { MotionProvider, PageTransition } from "./motion";
-import { applyTheme, isThemeId, syncThemeColor } from "@/lib/tema";
+import { applyTheme, isThemeId, restoreTheme, syncThemeColor } from "@/lib/tema";
 
 type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
@@ -82,6 +82,8 @@ const SYNC_EVERY_MS = 5 * 60_000;
 export default function AppShell({ children }: { children: React.ReactNode }) {
   // Giriş sayfasında menü, senkron ve bildirimler çalışmaz.
   const p0 = usePathname();
+  // Hidrasyon uyuşmazlığında React <html>'i sunucudaki hâliyle yeniden kurar; seçili tema geri yazılır.
+  useLayoutEffect(restoreTheme, []);
   if (p0 === "/giris" || p0 === "/gizlilik")
     return (
       <MotionProvider>
@@ -453,7 +455,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       )}
       <CaptureModal open={captureOpen} onClose={() => setCaptureOpen(false)} />
 
-      <Toaster />
+      <ToasterHost raised={pending > 0} />
       <UndoToasts />
     </div>
   );

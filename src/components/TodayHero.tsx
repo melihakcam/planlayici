@@ -71,9 +71,11 @@ export default function TodayHero({
 
   return (
     <section className="hero-gradient glow animate-rise relative overflow-hidden rounded-3xl text-white">
+      {/* okunurluk katmanı: degradenin açık bölgelerinde de beyaz yazı seçilsin */}
+      <span className="pointer-events-none absolute inset-0 bg-black/30" aria-hidden />
       {/* yumuşak ışık lekeleri */}
-      <span className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/20 blur-3xl" aria-hidden />
-      <span className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-fuchsia-300/30 blur-3xl" aria-hidden />
+      <span className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10 blur-3xl" aria-hidden />
+      <span className="pointer-events-none absolute -bottom-24 left-1/3 h-56 w-56 rounded-full bg-fuchsia-300/15 blur-3xl" aria-hidden />
       <div className="relative grid gap-5 p-5 md:grid-cols-[auto_1fr] md:p-7 lg:grid-cols-[auto_1fr_auto]">
         <Ring value={score} size={132} stroke={12} color="#ffffff" track="rgb(255 255 255 / 0.25)" label={`Günlük hedefin yüzde ${Math.round(score * 100)} tamamlandı`}>
           <span className="text-3xl font-extrabold tabular-nums tracking-tight">
@@ -133,7 +135,7 @@ export default function TodayHero({
 
 function Mini({ icon, tone, label, value }: { icon: React.ReactNode; tone: string; label: string; value: React.ReactNode }) {
   return (
-    <div className="rounded-2xl bg-white/15 px-3 py-2 ring-1 ring-white/25 backdrop-blur-md">
+    <div className="rounded-2xl bg-black/15 px-3 py-2 ring-1 ring-white/25 backdrop-blur-md">
       <dt className={`flex items-center gap-1.5 text-xs font-semibold text-white/85 ${tone}`}>
         {icon}
         {label}

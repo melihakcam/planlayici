@@ -12,6 +12,7 @@ import { useReducedMotion } from "motion/react";
 import type { ToastAction, ToastKind } from "../toast";
 
 type Item = { id: number; message: string; kind: ToastKind; action?: ToastAction; duration: number };
+export type ToastDetail = { message: string; kind?: ToastKind; action?: ToastAction; duration?: number };
 
 const TONES: Record<ToastKind, string> = {
   success: "bg-[#34C759] dark:bg-[#30D158]",
@@ -63,7 +64,6 @@ function Card({ item, onClose }: { item: Item; onClose: () => void }) {
 
   return (
     <m.div
-      layout={!reduced}
       initial={reduced ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.96, transition: { duration: 0.16 } }}
@@ -115,26 +115,31 @@ function Card({ item, onClose }: { item: Item; onClose: () => void }) {
 }
 
 /** Uygulamanın tek bildirim yığını: `toast()` olaylarını dinler, en fazla 3 bildirim gösterir. */
-export function Toaster() {
+export function Toaster({ drain, raised }: { drain: () => ToastDetail[]; raised?: boolean }) {
   const [items, setItems] = useState<Item[]>([]);
   const seq = useRef(0);
 
   useEffect(() => {
-    const h = (e: Event) => {
-      const d = (e as CustomEvent).detail as { message: string; kind?: ToastKind; action?: ToastAction; duration?: number };
+    const add = (d: ToastDetail) => {
       const id = ++seq.current;
       const duration = d.duration ?? (d.action ? 7000 : 4000);
       setItems((l) => [...l.slice(-(MAX - 1)), { id, message: d.message, kind: d.kind ?? "info", action: d.action, duration }]);
     };
+    const h = (e: Event) => add((e as CustomEvent).detail as ToastDetail);
+    // Bileşen yüklenmeden önce gelen bildirimler
+    drain().forEach(add);
     window.addEventListener("planlayici:toast", h);
     return () => window.removeEventListener("planlayici:toast", h);
-  }, []);
+  }, [drain]);
 
   const close = useCallback((id: number) => setItems((l) => l.filter((x) => x.id !== id)), []);
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-3 bottom-[calc(9rem+env(safe-area-inset-bottom))] z-[60] mx-auto flex max-w-md flex-col gap-2 md:inset-x-auto md:bottom-24 md:left-auto md:right-6 md:mx-0 md:w-[26rem]"
+      className={`pointer-events-none fixed inset-x-3 z-[60] mx-auto flex max-w-md flex-col gap-2 md:inset-x-auto md:left-auto md:right-6 md:mx-0 md:w-[26rem] ${
+        // Bekleyen yakalama rozeti görünürken bir basamak yukarıda durur
+        raised ? "bottom-[calc(11rem+env(safe-area-inset-bottom))] md:bottom-32" : "bottom-[calc(9rem+env(safe-area-inset-bottom))] md:bottom-24"
+      }`}
       aria-live="polite"
       role="status"
     >

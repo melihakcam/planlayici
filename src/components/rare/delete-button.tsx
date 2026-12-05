@@ -56,7 +56,7 @@ const ACCENT = "var(--danger)";
 const LIFT =
   "shadow-[0_0.5px_1px_rgba(0,0,0,0.05),0_1px_3px_rgba(0,0,0,0.08),inset_0_0.5px_0_rgba(255,255,255,0.9)] dark:shadow-[0_0.5px_1px_rgba(0,0,0,0.35),0_1.5px_4px_rgba(0,0,0,0.25),inset_0_0.5px_0_rgba(255,255,255,0.07)]";
 
-const CIRCLE = `grid h-7 w-7 place-items-center rounded-full transition-colors duration-200 hover:bg-[var(--panel)] ${FOCUS} ${SURFACE} ${LIFT}`;
+const CIRCLE = `grid h-11 w-11 place-items-center rounded-full transition-colors duration-200 hover:bg-[var(--panel)] ${FOCUS} ${SURFACE} ${LIFT}`;
 
 const ICON = {
   viewBox: "0 0 24 24",
@@ -180,7 +180,9 @@ export function DeleteButton({
       animate={{ width: open ? TILE + PANEL : TILE }}
       transition={timing(WIDTH)}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && open) resolve("kept");
+        if (event.key !== "Escape" || !open) return;
+        event.preventDefault(); // yalnızca onay paneli kapanır, pencere açık kalır
+        resolve("kept");
       }}
       {...props}
     >
@@ -261,7 +263,7 @@ export function DeleteButton({
             key="panel"
             style={{ width: PANEL }}
             className={cn(
-              "absolute inset-y-0 right-0 flex items-center justify-center gap-2 rounded-2xl",
+              "absolute inset-y-0 right-0 flex items-center justify-center gap-1.5 rounded-2xl",
               RECESS,
             )}
             variants={reduced ? undefined : panelMotion}

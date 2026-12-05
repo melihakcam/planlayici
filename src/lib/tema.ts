@@ -23,6 +23,17 @@ export function applyTheme(id: ThemeId) {
   syncThemeColor();
 }
 
+/** Kayıtlı koyu/açık modu ve renk temasını <html> üzerine yeniden yazar (layout.tsx'teki betikle aynı kural). */
+export function restoreTheme() {
+  try {
+    const root = document.documentElement;
+    const mode = localStorage.getItem("theme");
+    root.classList.toggle("dark", mode === "dark" || (!mode && matchMedia("(prefers-color-scheme: dark)").matches));
+    root.setAttribute("data-theme", themeOf(localStorage.getItem("palette")).id);
+    syncThemeColor();
+  } catch {}
+}
+
 /** Tarayıcı çubuğu rengi: koyu/açık moda göre */
 export function syncThemeColor() {
   const t = themeOf(document.documentElement.getAttribute("data-theme"));

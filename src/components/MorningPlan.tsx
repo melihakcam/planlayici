@@ -29,7 +29,7 @@ export default function MorningPlan() {
   const plan = useApi<PlanGet>("/api/plan");
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [busy, setBusy] = useState(false);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState<string | null>(null);
   useEffect(() => onChanged(plan.reload));
 
   const d = plan.data;
@@ -72,7 +72,8 @@ export default function MorningPlan() {
   const bar = cap.level === "asiri" ? "bg-red-500" : cap.level === "dolu" ? "bg-amber-500" : "bg-emerald-500";
 
   const steps = [...(d.leftovers.length > 0 ? ["Dünden kalanlar"] : []), "Bugün için öneriler", "Onayla"];
-  const at = Math.min(step, steps.length - 1);
+  // Adım adıyla tutulur: "Dünden kalanlar" kalkınca gösterge ileri atlamaz
+  const at = Math.max(0, step ? steps.indexOf(step) : 0);
   const current = steps[at];
 
   const confirm = async () => {
@@ -83,7 +84,7 @@ export default function MorningPlan() {
       const r = await api<{ planned: unknown[]; unplanned: unknown[] }>("/api/plan", { body: { taskIds: order, topIds: rank.slice(0, 3) } });
       toast(`${r.planned.length} blok takvime yerleşti${r.unplanned.length ? `, ${r.unplanned.length} iş sığmadı` : ""}`, "success");
       setPicked(null);
-      setStep(0);
+      setStep(null);
       emitChanged();
       plan.reload();
     } catch (e) {
@@ -130,7 +131,7 @@ export default function MorningPlan() {
         )}
       </div>
 
-      <StepPlayer steps={steps} value={at} onChange={setStep} />
+      <StepPlayer steps={steps} value={at} onChange={(i) => setStep(steps[i])} />
 
       <div className="space-y-1" aria-label="Kapasite">
         <div className="h-2 overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
@@ -171,7 +172,7 @@ export default function MorningPlan() {
 
       <div className="flex gap-2">
         {at > 0 && (
-          <button className="btn-ghost" onClick={() => setStep(at - 1)}>
+          <button className="btn-ghost" onClick={() => setStep(steps[at - 1])}>
             Geri
           </button>
         )}
@@ -180,7 +181,7 @@ export default function MorningPlan() {
             <Check size={18} /> {busy ? "Yerleştiriliyor…" : `Onayla (${picked.size} iş)`}
           </button>
         ) : (
-          <button className="btn-primary flex-1 text-base" onClick={() => setStep(at + 1)}>
+          <button className="btn-primary flex-1 text-base" onClick={() => setStep(steps[at + 1])}>
             İleri
           </button>
         )}

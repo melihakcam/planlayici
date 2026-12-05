@@ -1,13 +1,16 @@
 "use client";
 
-import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
+import { AnimatePresence, LazyMotion, MotionConfig, m, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
-/** Tüm uygulama: motion özellikleri eşzamanlı yüklenir (içerik hiçbir koşulda görünmez kalmasın) + "hareketi azalt" ayarına saygı */
+/** Animasyon özellikleri ayrı pakette: kök yerleşim yalnızca çekirdeği taşır. */
+const loadFeatures = () => import("./motion-features").then((mod) => mod.default);
+
+/** Tüm uygulama: motion özellikleri ilk çizimden sonra yüklenir (içerik hiçbir koşulda görünmez kalmaz) + "hareketi azalt" ayarına saygı */
 export function MotionProvider({ children }: { children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
-      <LazyMotion features={domMax} strict>
+      <LazyMotion features={loadFeatures} strict>
         {children}
       </LazyMotion>
     </MotionConfig>
@@ -15,8 +18,6 @@ export function MotionProvider({ children }: { children: React.ReactNode }) {
 }
 
 export { AnimatePresence, m };
-
-const EASE = [0.2, 0.7, 0.2, 1] as const;
 
 /** Sayfa geçişi: yalnızca CSS animasyonu; JS çalışmasa da içerik her zaman görünür */
 export function PageTransition({ id, children }: { id: string; children: React.ReactNode }) {
@@ -36,16 +37,14 @@ export function Rise({ i = 0, className, children }: { i?: number; className?: s
   );
 }
 
-/** Liste öğesi: eklenirken belirir, çıkarken küçülür, yer değişince kayar. AnimatePresence içinde kullan. */
+/** Liste öğesi: eklenirken belirir (CSS; JS olmadan da görünür), çıkarken küçülür. AnimatePresence içinde kullan. */
 export function ListItem({ className, children }: { className?: string; children: React.ReactNode }) {
+  const reduced = useReducedMotion();
   return (
     <m.div
-      layout="position"
-      className={className}
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.15 } }}
-      transition={{ duration: 0.2, ease: EASE }}
+      className={`rise-in ${className ?? ""}`}
+      initial={false}
+      exit={{ opacity: 0, scale: 0.97, transition: { duration: reduced ? 0 : 0.15 } }}
     >
       {children}
     </m.div>

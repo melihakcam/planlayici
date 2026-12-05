@@ -45,7 +45,7 @@ export default function StatsPage() {
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Tile label="Tamamlanan görev" value={String(data.totals.tasks)} num={data.totals.tasks} sub={`${days} günde`} />
             <Tile label="Odak süresi" value={fmtMinutes(data.totals.focus)} num={data.totals.focus} format={(n) => fmtMinutes(Math.round(n))} sub={`günde ort. ${fmtMinutes(Math.round(data.totals.focus / days))}`} />
-            <Tile label="Takvimdeki etkinlik" value={`${data.totals.eventHours} sa`} num={data.totals.eventHours} format={(n) => `${Math.round(n)} sa`} sub={`${days} günde`} />
+            <Tile label="Takvimdeki etkinlik" value={`${data.totals.eventHours} sa`} num={data.totals.eventHours} format={(n) => `${Math.round(n * 10) / 10} sa`} sub={`${days} günde`} />
             <Tile
               label="Açık görev"
               value={String(data.totals.open)}
@@ -126,6 +126,7 @@ function BarChart({
     key: d.date,
     label: fmtDate(d.date, { day: "numeric", month: days.length > 14 ? "short" : undefined }),
     bars: [{ v: vals[i], bg: BRAND_BG }],
+    aria: `${fmtDate(d.date, { day: "numeric", month: "long" })}: ${format(vals[i])}`,
     tip: (
       <>
         <b className="block">{fmtDate(d.date, { day: "numeric", month: "long" })}</b>

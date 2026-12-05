@@ -1,4 +1,5 @@
-import { all, get, me, nowIso, parseYmd, run, uid, ymd } from "./db";
+import { all, batch, get, me, nowIso, parseYmd, run, uid, ymd } from "./db";
+import { restoreStatements, type TaskSnapshot } from "./engine/restore";
 import { deleteEvent, dropFutureBlocksAll } from "./events";
 import { TIME_PREFS, type Task, type TimePref } from "./types";
 import { listUsers } from "./users";
@@ -312,13 +313,65 @@ export async function updateTask(id: string, patch: TaskInput): Promise<Task> {
   return (await getTask(id))!;
 }
 
+/** Silme görüntüleri plan_undo'da durur; otomatik plan listesinde görünmez. */
+const DELETED_KIND = "gorev-silme";
+const DELETED_TTL_MS = 864e5;
+
+const marks = (n: number) => Array.from({ length: n }, () => "?").join(",");
+
 export async function deleteTask(id: string) {
   if (!(await getTask(id))) return;
-  const subs = await all<{ id: string }>("SELECT id FROM tasks WHERE parent_id = ?", [id]);
-  const ids = [id, ...subs.map((r) => r.id)];
+  // Görev ve altındaki her şey; üst görevler önce gelir
+  const rows = await all<Record<string, unknown>>(
+    `WITH RECURSIVE tree AS (
+       SELECT id, 0 AS depth FROM tasks WHERE id = ?
+       UNION ALL SELECT c.id, tree.depth + 1 FROM tasks c JOIN tree ON c.parent_id = tree.id
+     ) SELECT t.* FROM tree JOIN tasks t ON t.id = tree.id ORDER BY tree.depth`,
+    [id],
+  );
+  const ids = rows.map((r) => String(r.id));
   // Gelecekteki zaman bloklarını da kaldır: tüm kullanıcılar için, parçalı işlerde hepsi.
   await dropFutureBlocksAll(ids);
+  const where = `task_id IN (${marks(ids.length)})`;
+  const snap: TaskSnapshot = {
+    tasks: rows,
+    days: await all(`SELECT * FROM task_day WHERE ${where}`, ids),
+    users: await all(`SELECT * FROM task_user WHERE ${where}`, ids),
+    events: await all(`SELECT id, task_id FROM events WHERE deleted = 0 AND ${where}`, ids),
+    focus: await all(`SELECT id, task_id FROM focus_sessions WHERE ${where}`, ids),
+  };
+  const now = Date.now();
+  await run("DELETE FROM plan_undo WHERE user_id = @me AND kind = ? AND (expires_ms < ? OR label = ?)", [DELETED_KIND, now, id]);
+  await run(
+    "INSERT INTO plan_undo (id, user_id, kind, label, snapshot, created_ms, expires_ms) VALUES (?, @me, ?, ?, ?, ?, ?)",
+    [uid(), DELETED_KIND, id, JSON.stringify(snap), now, now + DELETED_TTL_MS],
+  );
   await run(`UPDATE focus_sessions SET task_id = NULL WHERE task_id IN (${ids.map(() => "?").join(",")})`, ids);
   await run(`UPDATE events SET task_id = NULL WHERE task_id IN (${ids.map(() => "?").join(",")})`, ids);
   await run(`DELETE FROM tasks WHERE id IN (${ids.map(() => "?").join(",")})`, ids);
+}
+
+/**
+ * Kullanıcının sildiği görevi aynı id ve alanlarla tek işlemde geri yazar. Tamamlanma ve tekrar mantığı çalışmaz.
+ * Yalnızca silen kişi ve yalnızca görevi hâlâ görebiliyorsa geri getirebilir.
+ */
+export async function restoreTask(id: string): Promise<Task> {
+  const entry = await get<{ id: string; snapshot: string }>(
+    "SELECT id, snapshot FROM plan_undo WHERE user_id = @me AND kind = ? AND label = ? AND expires_ms > ?",
+    [DELETED_KIND, id, Date.now()],
+  );
+  if (!entry) throw new Error("Geri getirilecek görev bulunamadı");
+  const snap = JSON.parse(entry.snapshot) as TaskSnapshot;
+  const root = snap.tasks[0];
+  const projects = new Map(
+    (await all<{ id: string; user_id: string; shared: number }>("SELECT id, user_id, shared FROM projects")).map((p) => [p.id, p]),
+  );
+  const visible = root.user_id === me() || Number(projects.get(String(root.project_id))?.shared ?? 0) === 1;
+  if (!visible) throw new Error("Geri getirilecek görev bulunamadı");
+  const parent = root.parent_id ? await getTask(String(root.parent_id)) : undefined;
+  await batch([
+    ...restoreStatements(snap, { projects: new Set(projects.keys()), parents: new Set(parent ? [parent.id] : []) }),
+    { sql: "DELETE FROM plan_undo WHERE id = ?", args: [entry.id] },
+  ]);
+  return (await getTask(id))!;
 }

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { m } from "./motion";
 
 /** Grafiklerde ortak renkler (temadan) */
 export const PLANNED_BG = "color-mix(in srgb, var(--chart-a) 38%, transparent)";
@@ -9,7 +8,7 @@ export const ACTUAL_BG = "linear-gradient(to top, var(--g2), var(--g3))";
 export const BRAND_BG = "linear-gradient(to top, var(--g2), var(--g3))";
 
 export type Bar = { v: number; bg: string };
-export type Col = { key: string; label: string; bars: Bar[]; tip: React.ReactNode };
+export type Col = { key: string; label: string; bars: Bar[]; tip: React.ReactNode; aria: string };
 
 /**
  * Animasyonlu sütun grafiği. Çubuklar alttan büyür; üzerine gelince ya da dokununca kesin değerler balonda görünür.
@@ -61,8 +60,10 @@ export function ColumnChart({
           {cols.map((c, i) => (
             <div
               key={c.key}
-              className="flex h-full min-w-0 flex-1 items-end justify-center outline-none"
+              className="flex h-full min-w-0 flex-1 items-end justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)]"
               tabIndex={n <= 31 ? 0 : undefined}
+              role="img"
+              aria-label={c.aria}
               onPointerEnter={(e) => e.pointerType === "mouse" && setActive(i)}
               onClick={() => setActive((a) => (a === i ? null : i))}
               onFocus={() => setActive(i)}
@@ -70,13 +71,10 @@ export function ColumnChart({
             >
               <div className={`flex h-full w-full max-w-7 items-end ${mode === "stack" ? "flex-col-reverse justify-start" : "gap-[2px]"}`}>
                 {c.bars.map((b, bi) => (
-                  <m.div
+                  <div
                     key={bi}
-                    className={`w-full ${mode === "stack" ? (bi === c.bars.length - 1 ? "rounded-t-[4px]" : "") : "rounded-t-[4px]"} transition-opacity duration-150 ${active !== null && active !== i ? "opacity-40" : ""}`}
-                    style={{ height: `${Math.min(100, (b.v / max) * 100)}%`, minHeight: b.v > 0 ? 3 : 0, background: b.bg, transformOrigin: "bottom" }}
-                    initial={{ scaleY: 0 }}
-                    animate={{ scaleY: 1 }}
-                    transition={{ duration: 0.45, ease: [0.2, 0.7, 0.2, 1], delay: Math.min(i, 30) * 0.015 }}
+                    className={`bar-grow w-full ${mode === "stack" ? (bi === c.bars.length - 1 ? "rounded-t-[4px]" : "") : "rounded-t-[4px]"} transition-opacity duration-150 ${active !== null && active !== i ? "opacity-40" : ""}`}
+                    style={{ height: `${Math.min(100, (b.v / max) * 100)}%`, minHeight: b.v > 0 ? 3 : 0, background: b.bg, transformOrigin: "bottom", animationDelay: `${Math.min(i, 30) * 15}ms` }}
                   />
                 ))}
               </div>
@@ -108,13 +106,7 @@ export function ColumnChart({
 export function GrowBar({ pct, bg, className = "" }: { pct: number; bg: string; className?: string }) {
   return (
     <div className={`h-2 overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.08] ${className}`}>
-      <m.div
-        className="h-full rounded-full"
-        style={{ background: bg, transformOrigin: "left" }}
-        initial={{ width: 0 }}
-        animate={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
-        transition={{ duration: 0.6, ease: [0.2, 0.7, 0.2, 1] }}
-      />
+      <div className="grow-x h-full rounded-full" style={{ background: bg, width: `${Math.max(0, Math.min(100, pct))}%` }} />
     </div>
   );
 }

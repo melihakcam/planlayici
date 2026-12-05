@@ -26,6 +26,8 @@ export default function GunSonu() {
   const [saved, setSaved] = useState(false);
   const [mood, setMood] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const touched = useRef(false);
+  const moodQueue = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => onChanged(() => (c.reload(), state.reload())));
   useEffect(() => {
@@ -34,12 +36,18 @@ export default function GunSonu() {
 
   const date = c.data?.date;
   useEffect(() => {
-    if (date) api<{ mood: number | null }>(`/api/journal?date=${date}`).then((j) => setMood(j.mood), () => {});
+    touched.current = false;
+    // Geç gelen yanıt, arada yapılan seçimi ezmesin
+    if (date) api<{ mood: number | null }>(`/api/journal?date=${date}`).then((j) => touched.current || setMood(j.mood), () => {});
   }, [date]);
 
   const pickMood = (v: number | null) => {
+    touched.current = true;
     setMood(v);
-    api("/api/journal", { method: "PUT", body: { date, mood: v } }).catch((e) => toast((e as Error).message, "error"));
+    // İstekler sırayla gider: son dokunuş son kaydedilen olur
+    moodQueue.current = moodQueue.current
+      .then(() => api("/api/journal", { method: "PUT", body: { date, mood: v } }))
+      .catch((e) => toast((e as Error).message, "error"));
   };
 
   const ended = Boolean(state.data?.state?.endMs && state.data.state.endMs <= Date.now());

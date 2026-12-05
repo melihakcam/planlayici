@@ -6,7 +6,7 @@ import { PRIORITY_COLOR, PRIORITY_LABEL, type Project, type Task } from "@/lib/t
 import { taskCelebrate } from "@/lib/kutlama";
 import { useRef, useState } from "react";
 import { StrikeText, TaskCheck } from "./rare/task-list";
-import { emitChanged } from "./toast";
+import { emitChanged, toast as notify } from "./toast";
 
 export default function TaskItem({
   task,
@@ -43,6 +43,8 @@ export default function TaskItem({
     try {
       await onToggle();
       emitChanged();
+    } catch (e) {
+      notify((e as Error).message || "Görev güncellenemedi", "error");
     } finally {
       setTicking(false);
     }

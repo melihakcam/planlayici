@@ -20,7 +20,7 @@ export async function saveUndo(snap: UndoSnapshot, now = Date.now()): Promise<st
 export async function listUndo(now = Date.now()): Promise<UndoEntry[]> {
   const rows = await all<{ id: string; kind: string; label: string; created_ms: number; expires_ms: number }>(
     `SELECT id, kind, label, created_ms, expires_ms FROM plan_undo
-     WHERE user_id = @me AND used_ms IS NULL AND expires_ms > ? ORDER BY created_ms DESC LIMIT 5`,
+     WHERE user_id = @me AND used_ms IS NULL AND kind <> 'gorev-silme' AND expires_ms > ? ORDER BY created_ms DESC LIMIT 5`,
     [now],
   );
   return rows.map((r) => ({ id: r.id, kind: r.kind, label: r.label, createdMs: Number(r.created_ms), expiresMs: Number(r.expires_ms) }));

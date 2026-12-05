@@ -1,7 +1,7 @@
 "use client";
 
 import { Bell, Download, ExternalLink, Layers, Link2, LogOut, Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { emitChanged, toast } from "@/components/toast";
 import { api, useApi, WEEKDAYS_SHORT } from "@/lib/client";
 import CaptureCard from "@/components/CaptureCard";
@@ -138,6 +138,7 @@ export default function SettingsPage() {
     toast("Varsayılan takvim güncellendi", "success");
   };
 
+  const themeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const set = (p: Partial<Settings>) => setForm((f) => (f ? { ...f, ...p } : f));
 
   // Güne özel saatler; henüz ayarlanmadıysa genel çalışma saatlerinden türetilir.
@@ -183,7 +184,11 @@ export default function SettingsPage() {
           theme={form.theme}
           onPick={(id) => {
             set({ theme: id });
-            api("/api/settings", { method: "PUT", body: { theme: id } }).catch((e) => toast((e as Error).message, "error"));
+            // Ok tuşlarıyla gezerken yalnızca son seçim kaydedilir
+            clearTimeout(themeTimer.current);
+            themeTimer.current = setTimeout(() => {
+              api("/api/settings", { method: "PUT", body: { theme: id } }).catch((e) => toast((e as Error).message, "error"));
+            }, 500);
           }}
         />
       )}

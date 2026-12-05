@@ -33,7 +33,7 @@ Rare UI bileşenlerinin tamamı bağlandı (`src/components/rare/`), ek paket ku
 
 ## Sıradaki adımlar
 1. ~~Faz 8b'yi bitir.~~ Bitti.
-2. Uygulama ikonu ve boş ekran resimlerini ChatGPT'de (Chrome) çizdir, en iyilerini seç. İndirince içlerindeki "yapay zekâ ile üretildi" bilgisini (metadata) sil, sonra uygulamaya ekle.
+2. İkon ve boş ekran resimlerini hazırla, en iyilerini seç. (İkon yapıldı.)
 3. Görsel yenilemeyi kontrol ettir.
 4. `faz8` dalını `asistan-v2` ile birleştir.
 5. Yeni görünümü telefonda ve bilgisayarda son bir kez kontrol et.

@@ -35,6 +35,7 @@ export default function TomorrowPlan() {
         body: { onayla: true, creates: p.planned.map((b) => ({ taskId: b.taskId, start: b.start, end: b.end, part: b.part })) },
       });
       toast(p.mode === "otomatik" ? `Yarının planı kuruldu (${r.planned.length} blok). Bugün ekranından geri alabilirsin` : `${r.planned.length} blok yarına yerleştirildi`, "success");
+      setStep(0);
       emitChanged();
       plan.reload();
     } catch (e) {
@@ -111,22 +112,21 @@ export default function TomorrowPlan() {
         </p>
       )}
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         {step > 0 && (
           <button className="btn-ghost" onClick={() => setStep(step - 1)}>
             Geri
           </button>
         )}
-        {step < 2 ? (
-          <button className="btn-primary flex-1 text-base" onClick={() => setStep(step + 1)}>
+        {step < 2 && (
+          <button className="btn-ghost" onClick={() => setStep(step + 1)}>
             İleri
           </button>
-        ) : (
-          p.planned.length > 0 && (
-            <button className="btn hero-gradient flex-1 text-base text-white shadow-lg" onClick={apply} disabled={busy}>
-              {busy ? "Yazılıyor…" : p.mode === "otomatik" ? "Yarını şimdi kur" : "Onayla ve yarına yerleştir"}
-            </button>
-          )
+        )}
+        {p.planned.length > 0 && (
+          <button className="btn hero-gradient flex-1 text-base text-white shadow-lg" onClick={apply} disabled={busy}>
+            {busy ? "Yazılıyor…" : p.mode === "otomatik" ? "Yarını şimdi kur" : "Onayla ve yarına yerleştir"}
+          </button>
         )}
       </div>
       <p className="muted text-xs">Planlar sabit iskelete (ders, iş) ve takvimdeki etkinliklere göre yapılır. Güne başla deyince bloklar gerçek uyanma saatine kaydırılır.</p>

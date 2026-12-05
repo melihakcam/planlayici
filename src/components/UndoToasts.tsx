@@ -29,6 +29,8 @@ export default function UndoToasts() {
           if (seen.has(e.id) || Date.now() - e.createdMs > FRESH_MS) continue;
           seen.add(e.id);
           remember();
+          // Bugün sayfasında aynı geri alma zaten kartta duruyor
+          if (window.location.pathname === "/") continue;
           toast(e.label, "info", {
             action: {
               label: "Geri al",

@@ -127,6 +127,7 @@ export default function WeekPage() {
               cols={w.days.map<Col>((d) => ({
                 key: d.date,
                 label: fmtDate(d.date, { weekday: "short" }),
+                aria: `${fmtDate(d.date, { weekday: "long", day: "numeric", month: "long" })}: görev blokları ${d.taskHours} saat, diğer etkinlikler ${d.busyHours} saat, tamamlanan iş ${d.tasks}`,
                 bars: [
                   { v: d.busyHours, bg: "#94a3b8" },
                   { v: d.taskHours, bg: "linear-gradient(to top, var(--g2), var(--g3))" },

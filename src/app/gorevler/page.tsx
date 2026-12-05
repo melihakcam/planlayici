@@ -1,16 +1,19 @@
 "use client";
 
 import { CalendarX, Inbox, ListTodo, Plus, Sparkles, Sun, Trash2, CalendarRange, CheckCircle2, CircleDashed } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import Modal from "@/components/Modal";
 import QuickAdd from "@/components/QuickAdd";
 import TaskItem from "@/components/TaskItem";
 import { AnimatePresence, ListItem } from "@/components/motion";
 import { emitChanged, onChanged, toast } from "@/components/toast";
-import DeleteButton from "@/components/rare/delete-button";
-import DurationPicker from "@/components/rare/duration-picker";
 import { addDays, api, relDay, useApi, ymd } from "@/lib/client";
 import { PRIORITY_COLOR, PRIORITY_LABEL, TIME_PREFS, type Project, type Task } from "@/lib/types";
+
+// Yalnızca görev düzenleyicide gerekir
+const DeleteButton = dynamic(() => import("@/components/rare/delete-button"), { ssr: false, loading: () => <span className="block h-12 w-12" /> });
+const DurationPicker = dynamic(() => import("@/components/rare/duration-picker"), { ssr: false, loading: () => <span className="block h-12" /> });
 
 type Scope = "mine" | "shared" | "all";
 const SCOPES: { id: Scope; label: string }[] = [
@@ -383,36 +386,17 @@ function TaskEditor({
   };
 
   const remove = async () => {
-    const snap = task;
-    const subSnap = subtasks;
+    const id = task.id;
     await api(`/api/tasks/${task.id}`, { method: "DELETE" });
     onChanged();
     onClose();
-    // Silme geri alınabilir: görev (ve alt görevleri) aynı bilgilerle yeniden oluşturulur
+    // Silme geri alınabilir: sunucu görevi (ve alt görevlerini) olduğu gibi geri yazar
     toast("Görev silindi", "info", {
       action: {
         label: "Geri al",
         onClick: async () => {
           try {
-            const fields = (t: Task) => ({
-              title: t.title,
-              notes: t.notes,
-              priority: t.priority,
-              due: t.due,
-              duration_min: t.duration_min,
-              project_id: t.project_id,
-              assignee: t.assignee,
-              repeat: t.repeat,
-              chunk_min: t.chunk_min,
-              time_pref: t.time_pref,
-              energy: t.energy,
-            });
-            const made = await api<Task>("/api/tasks", { body: fields(snap) });
-            if (snap.status === "done") await api(`/api/tasks/${made.id}`, { method: "PATCH", body: { status: "done" } });
-            for (const s of subSnap) {
-              const sub = await api<Task>("/api/tasks", { body: { ...fields(s), parent_id: made.id } });
-              if (s.status === "done") await api(`/api/tasks/${sub.id}`, { method: "PATCH", body: { status: "done" } });
-            }
+            await api("/api/tasks/restore", { body: { id } });
             toast("Görev geri getirildi", "success");
             emitChanged();
             onChanged();
@@ -476,11 +460,12 @@ function TaskEditor({
             <span className="label">Son tarih</span>
             <input type="date" className="input" value={form.due ?? ""} onChange={(e) => set({ due: e.target.value || null })} />
           </div>
-          <div>
+          <div className="col-span-2 min-w-0">
             <span className="label">Süre</span>
             <DurationPicker
+              className="max-w-full"
               value={{ hours: Math.floor((form.duration_min ?? 30) / 60), minutes: (form.duration_min ?? 30) % 60 }}
-              maxHours={12}
+              maxHours={24}
               maxMinutes={59}
               hoursLabel="sa"
               minutesLabel="dk"
