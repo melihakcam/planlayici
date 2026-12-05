@@ -6,7 +6,9 @@ import Modal from "@/components/Modal";
 import QuickAdd from "@/components/QuickAdd";
 import TaskItem from "@/components/TaskItem";
 import { AnimatePresence, ListItem } from "@/components/motion";
-import { onChanged, toast } from "@/components/toast";
+import { emitChanged, onChanged, toast } from "@/components/toast";
+import DeleteButton from "@/components/rare/delete-button";
+import DurationPicker from "@/components/rare/duration-picker";
 import { addDays, api, relDay, useApi, ymd } from "@/lib/client";
 import { PRIORITY_COLOR, PRIORITY_LABEL, TIME_PREFS, type Project, type Task } from "@/lib/types";
 
@@ -381,10 +383,45 @@ function TaskEditor({
   };
 
   const remove = async () => {
+    const snap = task;
+    const subSnap = subtasks;
     await api(`/api/tasks/${task.id}`, { method: "DELETE" });
-    toast("Görev silindi");
     onChanged();
     onClose();
+    // Silme geri alınabilir: görev (ve alt görevleri) aynı bilgilerle yeniden oluşturulur
+    toast("Görev silindi", "info", {
+      action: {
+        label: "Geri al",
+        onClick: async () => {
+          try {
+            const fields = (t: Task) => ({
+              title: t.title,
+              notes: t.notes,
+              priority: t.priority,
+              due: t.due,
+              duration_min: t.duration_min,
+              project_id: t.project_id,
+              assignee: t.assignee,
+              repeat: t.repeat,
+              chunk_min: t.chunk_min,
+              time_pref: t.time_pref,
+              energy: t.energy,
+            });
+            const made = await api<Task>("/api/tasks", { body: fields(snap) });
+            if (snap.status === "done") await api(`/api/tasks/${made.id}`, { method: "PATCH", body: { status: "done" } });
+            for (const s of subSnap) {
+              const sub = await api<Task>("/api/tasks", { body: { ...fields(s), parent_id: made.id } });
+              if (s.status === "done") await api(`/api/tasks/${sub.id}`, { method: "PATCH", body: { status: "done" } });
+            }
+            toast("Görev geri getirildi", "success");
+            emitChanged();
+            onChanged();
+          } catch (e) {
+            toast((e as Error).message, "error");
+          }
+        },
+      },
+    });
   };
 
   const scheduleThis = async () => {
@@ -440,14 +477,14 @@ function TaskEditor({
             <input type="date" className="input" value={form.due ?? ""} onChange={(e) => set({ due: e.target.value || null })} />
           </div>
           <div>
-            <span className="label">Süre (dk)</span>
-            <input
-              type="number"
-              min={5}
-              step={5}
-              className="input"
-              value={form.duration_min ?? 30}
-              onChange={(e) => set({ duration_min: Number(e.target.value) })}
+            <span className="label">Süre</span>
+            <DurationPicker
+              value={{ hours: Math.floor((form.duration_min ?? 30) / 60), minutes: (form.duration_min ?? 30) % 60 }}
+              maxHours={12}
+              maxMinutes={59}
+              hoursLabel="sa"
+              minutesLabel="dk"
+              onChange={(d) => set({ duration_min: Math.max(5, d.hours * 60 + d.minutes) })}
             />
           </div>
           <div>
@@ -563,9 +600,7 @@ function TaskEditor({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-          <button className="btn-danger" onClick={remove}>
-            <Trash2 size={16} /> Sil
-          </button>
+          <DeleteButton label="Görevi sil" onConfirm={remove} />
           <div className="flex flex-wrap gap-2">
             {(task.scheduled_min ?? 0) > 0 && (
               <button className="btn-ghost" onClick={unschedule} disabled={busy}>

@@ -2,8 +2,12 @@
 
 export type ToastKind = "info" | "success" | "error";
 
-export function toast(message: string, kind: ToastKind = "info") {
-  window.dispatchEvent(new CustomEvent("planlayici:toast", { detail: { message, kind } }));
+export type ToastAction = { label: string; onClick: () => void | Promise<void> };
+export type ToastOptions = { action?: ToastAction; duration?: number };
+
+/** Ekranda kısa bir bildirim gösterir. `action` verilirse yanında bir düğme çıkar (ör. "Geri al"). */
+export function toast(message: string, kind: ToastKind = "info", options: ToastOptions = {}) {
+  window.dispatchEvent(new CustomEvent("planlayici:toast", { detail: { message, kind, ...options } }));
 }
 
 /** Veriler değiştiğinde (ör. senkron sonrası) sayfaların yenilenmesi için. */

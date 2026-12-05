@@ -5,8 +5,6 @@ import {
   BarChart3,
   CalendarCheck2,
   CalendarDays,
-  CheckCircle2,
-  Info,
   CalendarRange,
   CheckSquare,
   Flame,
@@ -34,7 +32,9 @@ import type { User } from "@/lib/users";
 import Modal from "./Modal";
 import CaptureForm from "./CaptureForm";
 import { clearQueue, flushQueue, onPending, pendingCount } from "@/lib/capture";
-import { emitChanged, onChanged, toast, type ToastKind } from "./toast";
+import { emitChanged, onChanged, toast } from "./toast";
+import { Toaster } from "./rare/toast";
+import UndoToasts from "./UndoToasts";
 import { MotionProvider, PageTransition } from "./motion";
 import { applyTheme, isThemeId, syncThemeColor } from "@/lib/tema";
 
@@ -99,7 +99,6 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [dark, setDark] = useState(false);
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [syncing, setSyncing] = useState(false);
-  const [toasts, setToasts] = useState<{ id: number; message: string; kind: ToastKind }[]>([]);
   const notified = useRef(new Set<string>());
   const [moreOpen, setMoreOpen] = useState(false);
   const [inboxN, setInboxN] = useState(0);
@@ -166,18 +165,6 @@ function Shell({ children }: { children: React.ReactNode }) {
     },
     [loadStatus],
   );
-
-  // Toast dinleyicisi
-  useEffect(() => {
-    const h = (e: Event) => {
-      const { message, kind } = (e as CustomEvent).detail;
-      const id = Date.now() + Math.random();
-      setToasts((t) => [...t, { id, message, kind }]);
-      setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
-    };
-    window.addEventListener("planlayici:toast", h);
-    return () => window.removeEventListener("planlayici:toast", h);
-  }, []);
 
   // Açılışta ve periyodik olarak senkronize et
   useEffect(() => {
@@ -476,23 +463,8 @@ function Shell({ children }: { children: React.ReactNode }) {
       )}
       <CaptureModal open={captureOpen} onClose={() => setCaptureOpen(false)} />
 
-      <div
-        className="pointer-events-none fixed left-1/2 top-4 z-[60] flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 flex-col gap-2"
-        aria-live="polite"
-        role="status"
-      >
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className={`animate-rise flex items-start gap-2 rounded-2xl px-4 py-3 text-sm font-medium text-white shadow-lg ${
-              t.kind === "error" ? "bg-red-600" : t.kind === "success" ? "bg-success-600" : "bg-slate-900 dark:bg-slate-700"
-            }`}
-          >
-            {t.kind === "error" ? <AlertCircle size={18} className="mt-px shrink-0" /> : t.kind === "success" ? <CheckCircle2 size={18} className="mt-px shrink-0" /> : <Info size={18} className="mt-px shrink-0" />}
-            <span>{t.message}</span>
-          </div>
-        ))}
-      </div>
+      <Toaster />
+      <UndoToasts />
     </div>
   );
 }
