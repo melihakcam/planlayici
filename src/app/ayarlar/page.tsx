@@ -168,6 +168,16 @@ export default function SettingsPage() {
         </span>
       </a>
 
+      <a href="#bildirimler" className="card flex items-center gap-3 hover:bg-black/5">
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15">
+          <Bell size={20} aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Bildirim tercihleri</span>
+          <span className="muted block text-xs">Hangi bildirim ne zaman gelsin.</span>
+        </span>
+      </a>
+
       {form && (
         <ThemePicker
           theme={form.theme}
@@ -215,7 +225,7 @@ export default function SettingsPage() {
                 <b>Credentials</b> → Create credentials → <b>OAuth client ID</b> → Web application.
               </li>
               <li>
-                Authorized redirect URI: <code className="rounded bg-black/10 px-1">{g.redirectUri}</code>
+                Authorized redirect URI: <code className="break-all rounded bg-black/10 px-1">{g.redirectUri}</code>
               </li>
               <li>
                 Proje klasöründe <code className="rounded bg-black/10 px-1">.env.local</code> dosyasına <code>GOOGLE_CLIENT_ID</code> ve{" "}
@@ -346,7 +356,7 @@ export default function SettingsPage() {
                 );
               })}
             </div>
-            <p className="muted -mb-2 text-xs">
+            <p className="muted text-xs">
               Günlük sınır, akıllı planlamanın bir güne koyacağı görev bloklarının toplamıdır; ders ve sabit etkinlikler buna dahil değildir. 0 = sınır yok.
             </p>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -476,7 +486,9 @@ export default function SettingsPage() {
             </div>
           </section>
 
-          <PushCard notify={form.notify} onChange={(notify) => set({ notify })} />
+          <div id="bildirimler" className="scroll-mt-4">
+            <PushCard notify={form.notify} onChange={(notify) => set({ notify })} />
+          </div>
 
           <AccountsCard />
 

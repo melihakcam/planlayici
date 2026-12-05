@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useState, useEffect } from "react";
 import { ACTUAL_BG, ColumnChart, GrowBar, HeatLegend, PLANNED_BG, heatColor, type Col } from "./charts";
 import { EmptyChart } from "./Illustrations";
 import { m } from "./motion";
@@ -92,40 +92,65 @@ function HeatGrid({ heat }: { heat: Heatmap }) {
   const maxMin = Math.max(30, ...heat.cells.flat().map((c) => c.minutes));
   const cell = sel ? sel.split(":").map(Number) : null;
   const sc = cell ? heat.cells[cell[0]][cell[1]] : null;
-  const grid = { gridTemplateColumns: `1.75rem repeat(${cols.length}, minmax(0, 1fr))` };
+  // Telefonda eksenler döner: saatler satır, günler sütun (büyük hücre, 3 saatte bir etiket, yana taşma yok)
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const q = matchMedia("(max-width: 639px)");
+    const on = () => setNarrow(q.matches);
+    on();
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  }, []);
+  const grid = { gridTemplateColumns: `1.75rem repeat(${narrow ? DAY_NAMES.length : cols.length}, minmax(0, 1fr))` };
+  const hourLabel = (h: number) => (
+    <span key={`s${h}`} className="muted text-center text-[11px] tabular-nums">
+      {!narrow || (h - lo) % 3 === 0 ? h : ""}
+    </span>
+  );
+  const cellButton = (r: number, h: number, ci: number) => {
+    const n = DAY_NAMES[r];
+    const c = heat.cells[r][h];
+    const rate = c.minutes > 0 ? c.success / c.minutes : 0;
+    const t = c.minutes > 0 ? Math.min(1, c.minutes / maxMin) * (0.4 + 0.6 * rate) : 0;
+    const on = sel === `${r}:${h}`;
+    return (
+      <m.button
+        type="button"
+        key={`${r}:${h}`}
+        onClick={() => setSel(on ? null : `${r}:${h}`)}
+        aria-label={c.minutes > 0 ? `${n} ${h}: ${Math.round(c.minutes)} dk, başarı %${Math.round(rate * 100)}` : `${n} ${h}: veri yok`}
+        className={`${narrow ? "h-7" : "aspect-[1/0.85] min-h-[18px]"} rounded-[6px] outline-none ring-offset-1 ${on ? "ring-2 ring-[var(--primary)]" : "focus-visible:ring-2 focus-visible:ring-[var(--primary)]"}`}
+        style={{ background: c.minutes > 0 ? heatColor(Math.max(0.08, t)) : "color-mix(in srgb, currentColor 5%, transparent)" }}
+        initial={{ opacity: 0, scale: 0.6 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.25, delay: Math.min((r + ci) * 0.012, 0.3) }}
+      />
+    );
+  };
   return (
     <div>
       <div className="grid items-center gap-[3px]" style={grid} role="group" aria-label="Enerji ve odak ısı haritası">
         <span />
-        {cols.map((h) => (
-          <span key={h} className="muted text-center text-[10px] tabular-nums">
-            {h}
-          </span>
-        ))}
-        {DAY_NAMES.map((n, r) => (
-          <Fragment key={n}>
-            <span className="muted text-[11px]">{n}</span>
-            {cols.map((h, ci) => {
-              const c = heat.cells[r][h];
-              const rate = c.minutes > 0 ? c.success / c.minutes : 0;
-              const t = c.minutes > 0 ? Math.min(1, c.minutes / maxMin) * (0.4 + 0.6 * rate) : 0;
-              const on = sel === `${r}:${h}`;
-              return (
-                <m.button
-                  type="button"
-                  key={h}
-                  onClick={() => setSel(on ? null : `${r}:${h}`)}
-                  aria-label={c.minutes > 0 ? `${n} ${h}: ${Math.round(c.minutes)} dk, başarı %${Math.round(rate * 100)}` : `${n} ${h}: veri yok`}
-                  className={`aspect-[1/0.85] min-h-[18px] rounded-[6px] outline-none ring-offset-1 ${on ? "ring-2 ring-[var(--primary)]" : "focus-visible:ring-2 focus-visible:ring-[var(--primary)]"}`}
-                  style={{ background: c.minutes > 0 ? heatColor(Math.max(0.08, t)) : "color-mix(in srgb, currentColor 5%, transparent)" }}
-                  initial={{ opacity: 0, scale: 0.6 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: 0.25, delay: Math.min((r + ci) * 0.012, 0.3) }}
-                />
-              );
-            })}
-          </Fragment>
-        ))}
+        {narrow
+          ? DAY_NAMES.map((n) => (
+              <span key={n} className="muted text-center text-[11px]">
+                {n}
+              </span>
+            ))
+          : cols.map(hourLabel)}
+        {narrow
+          ? cols.map((h, ci) => (
+              <Fragment key={h}>
+                {hourLabel(h)}
+                {DAY_NAMES.map((_, r) => cellButton(r, h, ci))}
+              </Fragment>
+            ))
+          : DAY_NAMES.map((n, r) => (
+              <Fragment key={n}>
+                <span className="muted text-[11px]">{n}</span>
+                {cols.map((h, ci) => cellButton(r, h, ci))}
+              </Fragment>
+            ))}
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs" role="status">

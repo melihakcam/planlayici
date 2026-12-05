@@ -1,8 +1,9 @@
 "use client";
 
-import { Check, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { Monitor, Moon, Palette, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { applyTheme, syncThemeColor, THEMES, type ThemeId } from "@/lib/tema";
+import ThemeSelector from "./rare/theme-selector";
 
 type Mode = "sistem" | "acik" | "koyu";
 
@@ -58,38 +59,21 @@ export default function ThemePicker({ theme, onPick }: { theme: ThemeId; onPick:
         </div>
       </div>
 
-      <div role="radiogroup" aria-label="Renk teması" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {THEMES.map((t) => {
-          const on = t.id === theme;
-          const c = dark ? t.dark : t.light;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => {
-                applyTheme(t.id);
-                onPick(t.id);
-              }}
-              className={`group relative overflow-hidden rounded-2xl border-2 p-2 text-left transition duration-150 hover:-translate-y-0.5 ${on ? "border-[var(--primary)] shadow-md" : "border-theme"}`}
-              style={{ background: dark ? t.bg[1] : t.bg[0] }}
-            >
-              <span className="block h-12 rounded-xl" style={{ background: `linear-gradient(120deg, ${c[0]}, ${c[1]} 60%, ${c[2]})` }} aria-hidden />
-              <span className="mt-2 flex items-center gap-1" aria-hidden>
-                {c.map((x) => (
-                  <span key={x} className="h-3 w-3 rounded-full ring-1 ring-black/10" style={{ background: x }} />
-                ))}
-                <span className="ml-auto h-2 w-8 rounded-full" style={{ background: dark ? "#334155" : "#e2e8f0" }} />
-              </span>
-              <span className="mt-1.5 flex items-center justify-between text-sm font-semibold" style={{ color: dark ? "#e2e8f0" : "#0f172a" }}>
-                {t.name}
-                {on && <Check size={16} style={{ color: c[0] }} aria-label="Seçili" />}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <ThemeSelector
+        themes={THEMES.map((t) => ({
+          value: t.id,
+          label: t.name,
+          accent: dark ? t.dark : t.light,
+          bg: dark ? t.bg[1] : t.bg[0],
+          panel: dark ? "#111827" : "#ffffff",
+          muted: dark ? "#273449" : "#e2e8f0",
+        }))}
+        value={theme}
+        onChange={(id) => {
+          applyTheme(id as ThemeId);
+          onPick(id as ThemeId);
+        }}
+      />
 
       <div>
         <p className="label">Açık / koyu</p>
@@ -101,7 +85,7 @@ export default function ThemePicker({ theme, onPick }: { theme: ThemeId; onPick:
               role="radio"
               aria-checked={mode === id}
               onClick={() => pickMode(id)}
-              className={`flex min-h-9 items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-medium ${mode === id ? "panel shadow-sm" : "muted"}`}
+              className={`flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-1 text-sm font-medium ${mode === id ? "panel shadow-sm" : "muted"}`}
             >
               <Icon size={15} aria-hidden /> {label}
             </button>

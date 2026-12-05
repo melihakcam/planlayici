@@ -7,6 +7,7 @@ import { dayCapacity } from "@/lib/engine/capacity";
 import type { Suggestion, Task } from "@/lib/types";
 import { emitChanged, onChanged, toast } from "./toast";
 import TaskActions from "./TaskActions";
+import StepPlayer from "./rare/step-player";
 
 type Left = Task & { adjMin: number };
 type PlanGet = {
@@ -28,6 +29,7 @@ export default function MorningPlan() {
   const plan = useApi<PlanGet>("/api/plan");
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
   useEffect(() => onChanged(plan.reload));
 
   const d = plan.data;
@@ -69,6 +71,10 @@ export default function MorningPlan() {
   const pct = cap.freeMin > 0 ? Math.min(100, Math.round((cap.adjustedMin / cap.freeMin) * 100)) : cap.adjustedMin > 0 ? 100 : 0;
   const bar = cap.level === "asiri" ? "bg-red-500" : cap.level === "dolu" ? "bg-amber-500" : "bg-emerald-500";
 
+  const steps = [...(d.leftovers.length > 0 ? ["Dünden kalanlar"] : []), "Bugün için öneriler", "Onayla"];
+  const at = Math.min(step, steps.length - 1);
+  const current = steps[at];
+
   const confirm = async () => {
     setBusy(true);
     try {
@@ -77,6 +83,7 @@ export default function MorningPlan() {
       const r = await api<{ planned: unknown[]; unplanned: unknown[] }>("/api/plan", { body: { taskIds: order, topIds: rank.slice(0, 3) } });
       toast(`${r.planned.length} blok takvime yerleşti${r.unplanned.length ? `, ${r.unplanned.length} iş sığmadı` : ""}`, "success");
       setPicked(null);
+      setStep(0);
       emitChanged();
       plan.reload();
     } catch (e) {
@@ -123,6 +130,8 @@ export default function MorningPlan() {
         )}
       </div>
 
+      <StepPlayer steps={steps} value={at} onChange={setStep} />
+
       <div className="space-y-1" aria-label="Kapasite">
         <div className="h-2 overflow-hidden rounded-full bg-black/10 dark:bg-white/10">
           <div className={`h-full rounded-full ${bar}`} style={{ width: `${pct}%` }} />
@@ -137,22 +146,45 @@ export default function MorningPlan() {
         ))}
       </div>
 
-      {d.leftovers.length > 0 && (
-        <div className="space-y-2">
-          <h3 className="text-sm font-semibold">1. Dünden kalanlar</h3>
-          <ul className="space-y-2">{d.leftovers.map((t) => row(t, [], t.postponed >= 3, t.adjMin))}</ul>
+      {current === "Dünden kalanlar" && <ul className="animate-rise space-y-2">{d.leftovers.map((t) => row(t, [], t.postponed >= 3, t.adjMin))}</ul>}
+
+      {current === "Bugün için öneriler" && (
+        <div className="animate-rise space-y-2">
+          {sugg.length === 0 && <p className="muted text-sm">Önerilecek iş yok.</p>}
+          <ul className="space-y-2">{sugg.slice(0, 10).map((s) => row(s.task, s.reasons, Boolean(s.suggestShrink), s.adjMin ?? s.task.duration_min))}</ul>
         </div>
       )}
 
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold">{d.leftovers.length > 0 ? "2." : "1."} Bugün için öneriler</h3>
-        {sugg.length === 0 && <p className="muted text-sm">Önerilecek iş yok.</p>}
-        <ul className="space-y-2">{sugg.slice(0, 10).map((s) => row(s.task, s.reasons, Boolean(s.suggestShrink), s.adjMin ?? s.task.duration_min))}</ul>
-      </div>
+      {current === "Onayla" && (
+        <div className="animate-rise space-y-1">
+          <p className="muted text-xs">Takvime yerleşecek işler</p>
+          {order.length === 0 && <p className="muted text-sm">Henüz iş seçmedin.</p>}
+          <ol className="space-y-1 text-sm">
+            {order.map((id) => (
+              <li key={id} className="surface-2 rounded-xl px-3 py-2 font-medium">
+                {(d.leftovers.find((t) => t.id === id) ?? sugg.find((s) => s.task.id === id)?.task)?.title}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
 
-      <button className="btn-primary w-full text-base" onClick={confirm} disabled={busy || picked.size === 0}>
-        <Check size={18} /> {busy ? "Yerleştiriliyor…" : `Onayla (${picked.size} iş)`}
-      </button>
+      <div className="flex gap-2">
+        {at > 0 && (
+          <button className="btn-ghost" onClick={() => setStep(at - 1)}>
+            Geri
+          </button>
+        )}
+        {current === "Onayla" ? (
+          <button className="btn-primary flex-1 text-base" onClick={confirm} disabled={busy || picked.size === 0}>
+            <Check size={18} /> {busy ? "Yerleştiriliyor…" : `Onayla (${picked.size} iş)`}
+          </button>
+        ) : (
+          <button className="btn-primary flex-1 text-base" onClick={() => setStep(at + 1)}>
+            İleri
+          </button>
+        )}
+      </div>
     </section>
   );
 }

@@ -4,6 +4,7 @@ import { MoonStar } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, fmtMinutes, fmtTime, useApi } from "@/lib/client";
 import { emitChanged, onChanged, toast } from "./toast";
+import StepPlayer from "./rare/step-player";
 
 type Plan = {
   date: string;
@@ -22,6 +23,7 @@ type Plan = {
 export default function TomorrowPlan() {
   const plan = useApi<Plan>("/api/yarin");
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
   useEffect(() => onChanged(plan.reload));
   const p = plan.data;
   if (!p) return <div className="skeleton h-32" aria-busy="true" />;
@@ -55,8 +57,11 @@ export default function TomorrowPlan() {
         </span>
       </div>
 
-      {p.existing.length > 0 && (
-        <div className="space-y-1">
+      <StepPlayer steps={["Takvimde duranlar", "Yeni bloklar", "Onayla"]} value={step} onChange={setStep} />
+
+      {step === 0 && p.existing.length === 0 && <p className="muted text-sm">Yarın için takvimde duran iş yok.</p>}
+      {step === 0 && p.existing.length > 0 && (
+        <div className="animate-rise space-y-1">
           <p className="muted text-xs">Yarın için takvimde duran işler</p>
           <ol className="space-y-1 text-sm">
             {p.existing.map((e) => (
@@ -71,8 +76,8 @@ export default function TomorrowPlan() {
         </div>
       )}
 
-      {p.planned.length > 0 ? (
-        <div className="space-y-1">
+      {step === 1 && (p.planned.length > 0 ? (
+        <div className="animate-rise space-y-1">
           <p className="muted text-xs">
             Önerilen yeni bloklar · {fmtMinutes(p.plannedMin)}
           </p>
@@ -92,19 +97,38 @@ export default function TomorrowPlan() {
         </div>
       ) : (
         <p className="muted text-sm">{p.existing.length ? "Yarın için eklenecek yeni blok yok." : "Yarın için yerleştirilecek iş bulunamadı; Görevler'den iş ekleyebilirsin."}</p>
+      ))}
+
+      {step === 2 && (
+        <p className="animate-rise text-sm">
+          {p.planned.length ? `${p.planned.length} yeni blok (${fmtMinutes(p.plannedMin)}) yarına yazılacak.` : "Onaylanacak yeni blok yok."}
+        </p>
       )}
 
-      {p.unplanned.length > 0 && (
+      {step > 0 && p.unplanned.length > 0 && (
         <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
           Sığmayan: {p.unplanned.map((u) => `${u.title} (${fmtMinutes(u.minutesLeft)})`).join(", ")}. Küçültebilir, ertelemeyi seçebilir ya da bırakabilirsin.
         </p>
       )}
 
-      {p.planned.length > 0 && (
-        <button className="btn hero-gradient w-full text-base text-white shadow-lg" onClick={apply} disabled={busy}>
-          {busy ? "Yazılıyor…" : p.mode === "otomatik" ? "Yarını şimdi kur" : "Onayla ve yarına yerleştir"}
-        </button>
-      )}
+      <div className="flex gap-2">
+        {step > 0 && (
+          <button className="btn-ghost" onClick={() => setStep(step - 1)}>
+            Geri
+          </button>
+        )}
+        {step < 2 ? (
+          <button className="btn-primary flex-1 text-base" onClick={() => setStep(step + 1)}>
+            İleri
+          </button>
+        ) : (
+          p.planned.length > 0 && (
+            <button className="btn hero-gradient flex-1 text-base text-white shadow-lg" onClick={apply} disabled={busy}>
+              {busy ? "Yazılıyor…" : p.mode === "otomatik" ? "Yarını şimdi kur" : "Onayla ve yarına yerleştir"}
+            </button>
+          )
+        )}
+      </div>
       <p className="muted text-xs">Planlar sabit iskelete (ders, iş) ve takvimdeki etkinliklere göre yapılır. Güne başla deyince bloklar gerçek uyanma saatine kaydırılır.</p>
     </section>
   );

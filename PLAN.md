@@ -80,6 +80,7 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 - [x] Daha güzel grafikler: analiz ve haftalık sayfada animasyonlu, dokununca detay gösteren grafikler; daha canlı enerji haritası
 - [x] Tema seçimi: birkaç renk teması + koyu tema (Ayarlar), uygulama ikonu ve açılış ekranı
 - [x] Telefonda ve bilgisayarda hız: animasyonlar akıcı, sayfa açılışı yavaşlamaz
+- [x] Rare UI bileşenlerinin kalanı (bildirim, süre seçici, adım göstergesi, kenar menü, silme düğmesi, zil, ruh hali, işaretleme, tema seçici) ve telefon düzeltmeleri
 
 ---
 

@@ -1,10 +1,11 @@
 "use client";
 
-import { Bell, BellRing, Send } from "lucide-react";
+import { Bell, Send } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Settings } from "@/lib/settings";
 import { api, useApi } from "@/lib/client";
 import { toast } from "./toast";
+import NotificationBell from "./rare/notification-bell";
 
 type Notify = Settings["notify"];
 
@@ -74,10 +75,17 @@ export default function PushCard({ notify, onChange }: { notify: Notify; onChang
   return (
     <section className="card space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 font-semibold">
-          <BellRing size={18} className="text-violet-600" /> Telefon bildirimleri
-        </h2>
-        {status.data && <span className="muted text-xs">{status.data.devices} kayıtlı cihaz</span>}
+        <div className="flex items-center gap-3">
+          <NotificationBell
+            count={status.data?.devices ?? 0}
+            label={subscribed ? "Deneme bildirimi gönder" : "Bildirim zili"}
+            onClick={subscribed ? test : undefined}
+          />
+          <div>
+            <h2 className="font-semibold">Telefon bildirimleri</h2>
+            {status.data && <p className="muted text-xs">{status.data.devices} kayıtlı cihaz</p>}
+          </div>
+        </div>
       </div>
 
       {!supported ? (

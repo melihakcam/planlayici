@@ -153,20 +153,20 @@ export default function TasksPage() {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 md:flex-row">
-      <aside className="shrink-0 md:w-56">
+      <aside className="min-w-0 shrink-0 md:w-56">
         <div className="mb-3 flex rounded-xl border border-theme p-0.5" role="group" aria-label="Kapsam">
           {SCOPES.map((s) => (
             <button
               key={s.id}
               onClick={() => setScope(s.id)}
               aria-pressed={scope === s.id}
-              className={`flex-1 rounded-lg px-2 py-1.5 text-sm font-medium ${scope === s.id ? "bg-[var(--primary-soft)] text-brand-700 dark:text-brand-200" : "muted"}`}
+              className={`min-h-10 flex-1 rounded-lg px-2 py-1.5 text-sm font-medium ${scope === s.id ? "bg-[var(--primary-soft)] text-brand-700 dark:text-brand-200" : "muted"}`}
             >
               {s.label}
             </button>
           ))}
         </div>
-        <div className="flex gap-1 overflow-x-auto pb-1 md:flex-col md:overflow-visible">
+        <div className="flex flex-wrap gap-1 pb-1 md:flex-col md:flex-nowrap">
           {FILTERS.map(({ id, label, icon: Icon }) => (
             <FilterButton key={id} active={filter === id} onClick={() => setFilter(id)} count={counts(id)}>
               <Icon size={16} /> {label}
@@ -174,9 +174,9 @@ export default function TasksPage() {
           ))}
         </div>
         <p className="label mt-5 hidden px-3 md:block">Listeler</p>
-        <div className="flex gap-1 overflow-x-auto pb-1 md:flex-col md:overflow-visible">
+        <div className="flex flex-wrap gap-1 pb-1 md:flex-col md:flex-nowrap">
           {(projects.data ?? []).map((p) => (
-            <div key={p.id} className="group relative shrink-0">
+            <div key={p.id} className="group relative max-w-full">
               <FilterButton active={filter === `p:${p.id}`} onClick={() => setFilter(`p:${p.id}`)} count={counts(`p:${p.id}`)}>
                 <span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} /> {p.name}
               </FilterButton>
@@ -317,7 +317,7 @@ function FilterButton({
   return (
     <button
       onClick={onClick}
-      className={`flex w-full shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition ${
+      className={`flex min-h-10 shrink-0 items-center md:w-full gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition ${
         active ? "bg-brand-50 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-100" : "hover:bg-black/5 dark:hover:bg-white/5"
       }`}
     >
@@ -365,7 +365,7 @@ function TaskEditor({
           notes: form.notes,
           priority: form.priority,
           due: form.due || null,
-          duration_min: form.duration_min,
+          duration_min: Math.max(5, form.duration_min ?? 30),
           project_id: form.project_id || null,
           assignee: form.assignee || null,
           repeat: form.repeat || null,
@@ -484,7 +484,7 @@ function TaskEditor({
               maxMinutes={59}
               hoursLabel="sa"
               minutesLabel="dk"
-              onChange={(d) => set({ duration_min: Math.max(5, d.hours * 60 + d.minutes) })}
+              onChange={(d) => set({ duration_min: d.hours * 60 + d.minutes })}
             />
           </div>
           <div>

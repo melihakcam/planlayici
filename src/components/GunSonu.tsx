@@ -3,8 +3,9 @@
 import { Moon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useApi } from "@/lib/client";
-import { onChanged } from "./toast";
+import { onChanged, toast } from "./toast";
 import TaskActions from "./TaskActions";
+import EmojiReaction from "./rare/emoji-reaction";
 
 type Closing = {
   date: string;
@@ -23,12 +24,23 @@ export default function GunSonu() {
   const c = useApi<Closing>("/api/gun-sonu");
   const [note, setNote] = useState("");
   const [saved, setSaved] = useState(false);
+  const [mood, setMood] = useState<number | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => onChanged(() => (c.reload(), state.reload())));
   useEffect(() => {
     if (c.data) setNote(c.data.note);
   }, [c.data]);
+
+  const date = c.data?.date;
+  useEffect(() => {
+    if (date) api<{ mood: number | null }>(`/api/journal?date=${date}`).then((j) => setMood(j.mood), () => {});
+  }, [date]);
+
+  const pickMood = (v: number | null) => {
+    setMood(v);
+    api("/api/journal", { method: "PUT", body: { date, mood: v } }).catch((e) => toast((e as Error).message, "error"));
+  };
 
   const ended = Boolean(state.data?.state?.endMs && state.data.state.endMs <= Date.now());
   if (!c.data || !(ended || new Date().getHours() >= 18)) return null;
@@ -71,6 +83,10 @@ export default function GunSonu() {
           ))}
         </div>
       )}
+      <div className="space-y-1">
+        <p className="muted text-xs">Bugün nasıl geçti?</p>
+        <EmojiReaction value={mood} onChange={pickMood} />
+      </div>
       <div>
         <label className="muted text-xs" htmlFor="kapanis-not">
           Bugüne tek satır not

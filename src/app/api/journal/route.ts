@@ -18,7 +18,7 @@ export const PUT = route(async (req) => {
   const date = b.date || ymd(new Date());
   await run(
     `INSERT INTO journal (user_id, date, content, mood, updated_at) VALUES (@me, @date, @content, @mood, @ts)
-     ON CONFLICT(user_id, date) DO UPDATE SET content = @content, mood = @mood, updated_at = @ts`,
+     ON CONFLICT(user_id, date) DO UPDATE SET ${b.content === undefined ? "" : "content = @content, "}mood = @mood, updated_at = @ts`,
     { date, content: b.content ?? "", mood: b.mood ?? null, ts: nowIso() },
   );
   return json({ ok: true });

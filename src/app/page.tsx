@@ -25,7 +25,17 @@ import { emitChanged, onChanged, toast } from "@/components/toast";
 import { addDays, api, fmtMinutes, fmtTime, relDay, useApi, ymd } from "@/lib/client";
 import { eventColor, type EventRow, type Habit, type ProjectStats, type Task } from "@/lib/types";
 
-export default function TodayPage() {
+/**
+ * Sayfa saate bağlı (selamlama, tarih): derleme anındaki çıktı tarayıcıdakiyle tutmayınca React kök etiketi yeniden
+ * kuruyor ve koyu tema sınıfı siliniyordu. Bu yüzden içerik yalnızca tarayıcıda çizilir.
+ */
+export default function Page() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  return mounted ? <TodayPage /> : <div className="mx-auto max-w-6xl"><div className="skeleton h-64" aria-busy="true" aria-label="Yükleniyor" /></div>;
+}
+
+function TodayPage() {
   const today = ymd(new Date());
   const dayStart = new Date(`${today}T00:00:00`);
   const range = `start=${dayStart.toISOString()}&end=${addDays(dayStart, 1).toISOString()}`;

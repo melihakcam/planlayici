@@ -35,6 +35,7 @@ import { clearQueue, flushQueue, onPending, pendingCount } from "@/lib/capture";
 import { emitChanged, onChanged, toast } from "./toast";
 import { Toaster } from "./rare/toast";
 import UndoToasts from "./UndoToasts";
+import BounceSidebar from "./rare/bounce-sidebar";
 import { MotionProvider, PageTransition } from "./motion";
 import { applyTheme, isThemeId, syncThemeColor } from "@/lib/tema";
 
@@ -304,25 +305,6 @@ function Shell({ children }: { children: React.ReactNode }) {
   const mobileMain = MOBILE_MAIN.map((h) => NAV.find((n) => n.href === h)!);
   const mobileMore = NAV.filter((n) => !MOBILE_MAIN.includes(n.href));
 
-  const navLink = ({ href, label, icon: Icon }: NavItem) => {
-    const active = isActive(href);
-    return (
-      <Link
-        key={href}
-        href={href}
-        aria-current={active ? "page" : undefined}
-        className={`group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition duration-150 ${
-          active ? "bg-[var(--primary-soft)] text-brand-700 dark:text-brand-200" : "muted hover:bg-black/[0.04] hover:text-[var(--text)] dark:hover:bg-white/[0.05]"
-        }`}
-      >
-        {active && <span className="hero-gradient absolute inset-y-2 left-0 w-1 rounded-r-full" aria-hidden />}
-        <Icon size={18} strokeWidth={active ? 2.25 : 2} />
-        {label}
-        {href === "/gelen-kutusu" && inboxN > 0 && <span className="ml-auto rounded-full bg-brand-600 px-2 text-xs font-bold text-white">{inboxN}</span>}
-      </Link>
-    );
-  };
-
   return (
     <div className="vivid flex min-h-dvh">
       {/* Arka planda yavaşça süzülen renk ışıkları (tüm sayfalar) */}
@@ -343,17 +325,25 @@ function Shell({ children }: { children: React.ReactNode }) {
           </span>
           <span className="text-lg font-extrabold tracking-tight">Planlayıcı</span>
         </Link>
-        <nav className="mt-4 flex flex-1 flex-col gap-4 overflow-y-auto" aria-label="Ana menü">
-          {NAV_GROUPS.map((g) => (
-            <div key={g.title}>
-              <p className="eyebrow muted mb-1 px-3">{g.title}</p>
-              <div className="flex flex-col gap-0.5">{g.items.map(navLink)}</div>
-            </div>
-          ))}
-        </nav>
-        <div className="space-y-1 border-t border-theme pt-3">
-          {navLink(CONNECTIONS_NAV)}
-          {navLink(SETTINGS_NAV)}
+        <BounceSidebar active={NAV.find((n) => isActive(n.href))?.href ?? ""}>
+          {(link) => (
+            <>
+              <nav className="mt-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto" aria-label="Ana menü">
+                {NAV_GROUPS.map((g) => (
+                  <div key={g.title}>
+                    <p className="eyebrow muted mb-1 px-3">{g.title}</p>
+                    <div className="flex flex-col gap-0.5">{g.items.map((n) => link(n.href === "/gelen-kutusu" ? { ...n, badge: inboxN } : n))}</div>
+                  </div>
+                ))}
+              </nav>
+              <div className="flex flex-col gap-0.5 border-t border-theme pt-2">
+                {link(CONNECTIONS_NAV)}
+                {link(SETTINGS_NAV)}
+              </div>
+            </>
+          )}
+        </BounceSidebar>
+        <div className="space-y-1 pt-1">
           <GoogleBadge status={status} syncing={syncing} onSync={() => sync(true)} />
           <button onClick={toggleTheme} className="btn-ghost w-full justify-start border-0 font-medium">
             {dark ? <Sun size={16} /> : <Moon size={16} />}
@@ -366,7 +356,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      <main id="icerik" className="min-w-0 flex-1 px-4 pb-28 pt-4 md:px-8 md:pb-28 md:pt-6">
+      <main id="icerik" className="min-w-0 flex-1 px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] pt-4 md:px-8 md:pb-28 md:pt-6">
         {/* Mobil üst çubuk */}
         <div className="mb-4 flex items-center justify-between md:hidden">
           <Link href="/" className="flex items-center gap-2">

@@ -1,10 +1,11 @@
 "use client";
 
-import { CalendarClock, Check, Clock, Flag, Layers, Repeat, Star } from "lucide-react";
+import { CalendarClock, Clock, Flag, Layers, Repeat, Star } from "lucide-react";
 import { fmtMinutes, fmtTime, relDay, ymd } from "@/lib/client";
 import { PRIORITY_COLOR, PRIORITY_LABEL, type Project, type Task } from "@/lib/types";
 import { taskCelebrate } from "@/lib/kutlama";
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { StrikeText, TaskCheck } from "./rare/task-list";
 import { emitChanged } from "./toast";
 
 export default function TaskItem({
@@ -29,10 +30,22 @@ export default function TaskItem({
   const isTop = task.top_date === today;
 
   const box = useRef<HTMLSpanElement>(null);
+  const [ticking, setTicking] = useState(false);
+  const checked = done || ticking;
   const toggle = async () => {
-    if (!done) taskCelebrate(box.current);
-    await onToggle();
-    emitChanged();
+    if (ticking) return;
+    if (!done) {
+      setTicking(true);
+      taskCelebrate(box.current);
+      // Satır listeden kalkmadan önce tik ve çizgi görünsün
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) await new Promise((r) => setTimeout(r, 450));
+    }
+    try {
+      await onToggle();
+      emitChanged();
+    } finally {
+      setTicking(false);
+    }
   };
 
   return (
@@ -49,18 +62,14 @@ export default function TaskItem({
         aria-label={done ? `"${task.title}" tamamlanmadı olarak işaretle` : `"${task.title}" tamamla`}
         aria-pressed={done}
       >
-        <span
-          ref={box}
-          className={`grid h-6 w-6 place-items-center rounded-full border-2 transition duration-150 group-hover:scale-105 ${done ? "animate-pop" : ""}`}
-          style={{ borderColor: PRIORITY_COLOR[task.priority], background: done ? PRIORITY_COLOR[task.priority] : undefined }}
-        >
-          {done && <Check size={14} className="text-white" strokeWidth={3} />}
+        <span ref={box} className="grid h-6 w-6 place-items-center transition duration-150 group-hover:scale-105">
+          <TaskCheck filled={checked} color={PRIORITY_COLOR[task.priority]} />
         </span>
       </button>
       <div className="min-w-0 flex-1 py-2.5">
-        <p className={`flex items-center gap-1.5 text-sm font-medium ${done ? "muted line-through" : ""}`}>
+        <p className={`flex items-center gap-1.5 text-sm font-medium ${checked ? "muted" : ""}`}>
           {isTop && !done && <Star size={14} className="shrink-0 text-streak-600" fill="currentColor" aria-label="Günün en önemli işi" />}
-          <span className="min-w-0">{task.title}</span>
+          <StrikeText struck={checked}>{task.title}</StrikeText>
         </p>
         <div className="muted mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
           {task.due && (

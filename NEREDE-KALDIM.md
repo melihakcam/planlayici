@@ -3,14 +3,14 @@
 Son güncelleme: 5 Aralık 2026 akşamı
 
 ## Kısaca
-Kodun büyük kısmı bitti. Görsel yenilemenin ikinci yarısı (Rare UI bileşenleri) yarım kaldı. Canlıya henüz çıkılmadı; canlı sitede hâlâ eski sürüm var.
+Kodun büyük kısmı ve görsel yenileme bitti. Canlıya henüz çıkılmadı; canlı sitede hâlâ eski sürüm var.
 
 ## Nerede ne var
 | Ne | Nerede |
 |---|---|
 | Kod (GitHub) | github.com/melihakcam/planlayici |
 | Ana geliştirme dalı | `asistan-v2` (077cd95): Faz 0–7 bitti, kontrol edildi |
-| Görsel yenileme dalı | `faz8` (a5e3747): Faz 8 ilk tur bitti, Faz 8b yarım |
+| Görsel yenileme dalı | `faz8` : Faz 8 ve 8b bitti |
 | `main` dalı | Eski sürüm (1541731). Canlıya çıkarken güncellenecek |
 | Bilgisayardaki ana klasör | `D:\programmer\planlayici` (`asistan-v2`) |
 | Görsel yenileme klasörü | `D:\programmer\planlayici-faz8` (`faz8`) |
@@ -24,32 +24,15 @@ Kodun büyük kısmı bitti. Görsel yenilemenin ikinci yarısı (Rare UI bileş
 - **Faz 6:** Her yerden yakalama. Linkten tarih ve son gün okunuyor. Telefonda Paylaş menüsü (WhatsApp dahil), Chrome eklentisi (`extension/` klasörü) ve yer imi düğmesi var.
 - **Faz 7:** Bağlantılar. Gmail (yıldızlı ya da "Planlayıcı" etiketli), Drive, Notion, ClickUp, Slack. Anahtarlar şifreli saklanıyor.
 - **Faz 8, ilk tur:** 4 tema (Mor, Okyanus, Gün batımı, Orman) ve her birinin koyu hâli. Animasyonlar, iş bitince konfeti, seri rozetleri, tutarlılık haritası, Rare UI animasyonlu sayaç.
-- **Testler:** 156 test geçiyor, derleme temiz.
+- **Testler:** 164 test geçiyor, derleme temiz.
 
-## Yarım kalan: Faz 8b
-Ayrıntılı talimat: `faz8b.md`
+## Faz 8b (bitti)
+Rare UI bileşenlerinin tamamı bağlandı (`src/components/rare/`), ek paket kurulmadı. Telefondaki üç sorun (liste taşması, + düğmesi, enerji haritası) ve koyu modda Bugün sayfasının açık temaya düşmesi giderildi.
 
-**Başlananlar:** Rare UI toast ("geri al" düğmeli), süre seçici, silme düğmesi. Dosyalar `src/components/rare/` altında, henüz tam bağlanmadı.
-
-**Kalan Rare UI bileşenleri:**
-- Step player: sabah planı ve "yarını planla" adımları
-- Kenar menü
-- Bildirim zili
-- Gün sonu ruh hali (emoji)
-- Görev işaretleme animasyonu
-- Tema seçici
-
-**Telefonda düzeltilecekler:**
-- Görevler'de proje listesi yana taşıyor, son ad yarım görünüyor.
-- + düğmesi en alttaki kartın köşesini örtüyor.
-- Enerji haritası telefonda sıkışık.
-
-**Notlar:**
-- **İzin verilen ek paketler:** sonner, flubber, figma-squircle, @radix-ui. Her biri kontrol edilerek ve sürümü sabitlenerek eklenecek.
-- **Rare UI lisansı:** Ücretsiz. Görünür atıf şart; Ayarlar > Hakkında ve README'de var. Bileşenler ayrıca satılamaz ya da dağıtılamaz.
+**Rare UI lisansı:** Ücretsiz. Görünür atıf şart; Ayarlar > Hakkında ve README'de var. Bileşenler ayrıca satılamaz ya da dağıtılamaz.
 
 ## Sıradaki adımlar
-1. Faz 8b'yi bitir.
+1. ~~Faz 8b'yi bitir.~~ Bitti.
 2. Uygulama ikonu ve boş ekran resimlerini ChatGPT'de (Chrome) çizdir, en iyilerini seç. İndirince içlerindeki "yapay zekâ ile üretildi" bilgisini (metadata) sil, sonra uygulamaya ekle.
 3. Görsel yenilemeyi kontrol ettir.
 4. `faz8` dalını `asistan-v2` ile birleştir.
