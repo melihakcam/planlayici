@@ -15,6 +15,8 @@ export type BlockSnap = {
   calendarId: string;
   colorId: string | null;
   reminderMin: number | null;
+  /** Görevin event_id'si bu bloğu gösteriyordu; geri alınca yeni bloğa bağlanır */
+  linked?: boolean;
 };
 
 export type UndoKind = "yenidenplan" | "yarin" | "kaydir";
@@ -54,6 +56,10 @@ export const emptySnapshot = (kind: UndoKind, label: string): UndoSnapshot => ({
   days: [],
   detached: [],
 });
+
+/** Anlık görüntü hiçbir şeyi değiştirmediyse saklamaya değmez (boş geri alma kaydı yazılmaz). */
+export const snapshotChanged = (s: UndoSnapshot) =>
+  s.created.length > 0 || s.dropped.length > 0 || s.detached.length > 0 || s.moved.length > 0 || s.outcomes.length > 0 || s.bumped.length > 0 || s.days.length > 0 || Boolean(s.dailyPlan);
 
 export const isExpired = (expiresMs: number, now: number) => now >= expiresMs;
 

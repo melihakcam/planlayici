@@ -434,6 +434,8 @@ type Driver = {
   exec(sql: string): Promise<void>;
   /** Geçişleri tek işlemde ve kilit altında çalıştırır (aynı anda açılan iki sunucu çakışmasın). */
   locked(fn: (d: Driver) => Promise<void>): Promise<void>;
+  /** Kilit başkasındaysa fn çalışmaz ve false döner; kilit işlem bitince (hata olsa bile) bırakılır. */
+  tryLock(key: number, fn: () => Promise<void>): Promise<boolean>;
 };
 
 /**
@@ -502,10 +504,24 @@ async function postgresDriver(url: string): Promise<Driver> {
               await t.unsafe(text);
             },
             locked: (inner) => inner(inTx),
+            tryLock: async (_key, f) => {
+              await f();
+              return true;
+            },
           };
           await fn(inTx);
         });
       }),
+    tryLock: async (key, fn) => {
+      // Havuz dostu: oturum kilidi yerine işlem kilidi; işlem tüm fn süresince açık kalır.
+      let got = false;
+      await sql.begin(async (t) => {
+        const r = await t.unsafe("SELECT pg_try_advisory_xact_lock($1) AS ok", [key] as never[]);
+        got = Boolean((r[0] as { ok?: boolean } | undefined)?.ok);
+        if (got) await fn();
+      });
+      return got;
+    },
   };
   return self;
 }
@@ -530,6 +546,10 @@ async function pgliteDriver(): Promise<Driver> {
     },
     // PGlite tek süreçte çalışır; kilit gerekmez.
     locked: (fn) => fn(self),
+    tryLock: async (_key, fn) => {
+      await fn();
+      return true;
+    },
   };
   return self;
 }
@@ -619,6 +639,11 @@ export async function get<T = Row>(sql: string, args?: Args): Promise<T | undefi
 
 export async function run(sql: string, args?: Args) {
   return { changes: (await (await driver()).query(toPg(sql, args))).count };
+}
+
+/** Aynı anda yalnızca bir çalıştırıcı olsun: kilit alınamazsa fn çalışmaz ve false döner (PGlite'ta kilit gerekmez). */
+export async function tryLock(key: number, fn: () => Promise<void>): Promise<boolean> {
+  return (await driver()).tryLock(key, fn);
 }
 
 /** Birden fazla yazma işlemini tek atomik işlemde çalıştırır. */

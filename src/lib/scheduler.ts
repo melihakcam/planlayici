@@ -2,7 +2,7 @@ import { addDays, all, get, nowIso, parseYmd, run, runAs, uid, ymd } from "./db"
 import { createEvent, deleteEvent, listEvents } from "./events";
 import { adjustEstimate } from "./engine/calibration";
 import { buildProposal, type MissedBlock, type ReplanProposal } from "./engine/replan";
-import { emptySnapshot, replanLabel, type BlockSnap } from "./engine/undo";
+import { emptySnapshot, replanLabel, snapshotChanged, type BlockSnap } from "./engine/undo";
 import { saveUndo } from "./undo";
 import { ceilStep, clipToHourWindows, inHourWindows, MIN, planningWindows, skeletonBusy, STEP, subtractBusy, type Slot } from "./engine/window";
 import { listCourses } from "./courses";
@@ -325,7 +325,7 @@ export async function findSlipped(minAgeMs = 0, skipHeld = false): Promise<{ mis
          WHERE f.task_id = t.id AND f.user_id = @me AND f.deleted = 0 AND f.end_ms > ?) AS future
      FROM events e JOIN tasks t ON t.id = e.task_id LEFT JOIN projects p ON p.id = t.project_id
        LEFT JOIN block_outcomes o ON o.event_id = e.id AND o.user_id = @me
-     WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND ${VISIBLE} AND e.end_ms < ? AND e.end_ms > ?
+     WHERE e.user_id = @me AND e.deleted = 0 AND e.auto_plan = 1 AND t.status = 'todo' AND ${VISIBLE} AND e.end_ms < ? AND e.end_ms > ?
        AND (o.outcome IS NULL OR o.outcome IN ('skipped', 'partial'))
        AND (? = 0 OR NOT EXISTS (SELECT 1 FROM plan_hold h WHERE h.event_id = e.id AND h.user_id = @me))
      ORDER BY e.start_ms`,
@@ -413,6 +413,7 @@ export async function applyCatchUp(
           [m.eventId],
         )
       : undefined;
+    const link = opts.undo ? await get<{ id: string }>("SELECT id FROM tasks WHERE id = ? AND event_id = ?", [m.taskId, m.eventId]) : undefined;
     const ins = await run(
       `INSERT INTO block_outcomes (id, user_id, event_id, task_id, planned_min, actual_min, estimate_min, outcome, energy, start_ms, created_at)
        VALUES (?, @me, ?, ?, ?, 0, 0, 'skipped', ?, ?, ?) ON CONFLICT (user_id, event_id) DO NOTHING`,
@@ -438,6 +439,7 @@ export async function applyCatchUp(
           calendarId: old.calendar_id,
           colorId: old.color_id,
           reminderMin: old.reminder_min,
+          linked: Boolean(link),
         };
         snap.dropped.push(b);
       }
@@ -470,6 +472,7 @@ export async function applyCatchUp(
   const offsets = planned.map((p) => Math.round((parseYmd(ymd(new Date(p.start))).getTime() - today) / 864e5));
   const titles = [...new Set(missed.map((m) => m.title))];
   snap.label = replanLabel(titles, offsets);
+  if (!snapshotChanged(snap)) return { planned, moved: missed.length };
   return { planned, moved: missed.length, undoId: await saveUndo(snap), label: snap.label };
 }
 
@@ -480,7 +483,7 @@ export async function applyCatchUp(
  */
 export async function autoReplan(minAgeMs: number): Promise<{ undoId: string; label: string; moved: number } | null> {
   const p = await catchUpProposal(minAgeMs, true);
-  if (!p.items.length) return null;
+  if (!p.items.length || (!p.drops.length && !p.creates.length)) return null;
   try {
     const r = await applyCatchUp({ drops: p.drops, creates: p.creates }, { minAgeMs, undo: true });
     return r.undoId ? { undoId: r.undoId, label: r.label ?? "Plan güncellendi", moved: r.moved } : null;

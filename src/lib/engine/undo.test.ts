@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-ignore node dosya uzantısı ister, tsc istemez
-import { emptySnapshot, isExpired, replanLabel, undoOps, UNDO_TTL_MS, type BlockSnap } from "./undo.ts";
+import { emptySnapshot, isExpired, replanLabel, snapshotChanged, undoOps, UNDO_TTL_MS, type BlockSnap } from "./undo.ts";
 
 const snapBlock = (id: string): BlockSnap => ({
   id,
@@ -85,4 +85,14 @@ test("yeniden plan açıklaması: yarına kaydı / yeniden planlandı", () => {
   assert.equal(replanLabel(["A", "B", "C"], [0, 1]), "A, B +1 yeniden planlandı");
   assert.equal(replanLabel(["A"], [2, 3]), "A sonraki günlere kaydı");
   assert.equal(replanLabel(["A"], []), "A yeniden planlandı");
+});
+
+test("boş anlık görüntü değişiklik sayılmaz, herhangi bir iz varsa sayılır", () => {
+  const s = emptySnapshot("yenidenplan", "x");
+  assert.equal(snapshotChanged(s), false);
+  s.created.push("e1");
+  assert.equal(snapshotChanged(s), true);
+  const t = emptySnapshot("yenidenplan", "x");
+  t.bumped.push("g1");
+  assert.equal(snapshotChanged(t), true);
 });
