@@ -195,6 +195,7 @@ Adresi telefonda açın, kullanıcı adı ve şifrenizle girin ve ana ekrana ekl
 
 ## 5. Teknik notlar
 - **Teknoloji:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, FullCalendar 6, PostgreSQL
+- **Arayüz bileşenleri:** Bazı animasyonlu bileşenler [Rare UI](https://rareui.com) kaynağından uyarlandı (MIT + Commons Clause + Attribution; `src/components/rare/`, telif başlıkları korunur).
 - **Veritabanı:** `DATABASE_URL` tanımlıysa PostgreSQL'e (Supabase) bağlanır. Boşsa bilgisayarda kurulum gerektirmeyen yerel PostgreSQL (PGlite, `data/pglite`) kullanılır.
 - **Saat dilimi:** Sunucu hesapları `APP_TIMEZONE` ile yapılır (varsayılan `Europe/Istanbul`); Vercel'in UTC sunucularında da doğru çalışır.
 - **Güvenlik:** Geliştirme sunucusu yalnızca `127.0.0.1` adresinde dinler. Google anahtarları ve oturum bilgileri sadece sunucu tarafında saklanır; `data/` ve `.env.local` git'e eklenmez.

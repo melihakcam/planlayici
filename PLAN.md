@@ -1,4 +1,4 @@
-# Planlayıcı → Kişisel Asistan: Yol Haritası
+﻿# Planlayıcı → Kişisel Asistan: Yol Haritası
 
 Kural: Bu dosyada olmayan özellik eklenmez. Her faz kendi başına kullanılabilir bir sürüm çıkarır.
 Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"na yazılır.
@@ -75,11 +75,11 @@ Bir faz bitmeden sonrakine geçilmez. Fikir gelirse aşağıdaki "Fikir kutusu"n
 - [x] Her bağlantının son eşitleme zamanı ve hata durumu `/api/health`'te
 
 ## Faz 8: Görsel yenileme (kullanmak keyifli olsun)
-- [ ] Canlı animasyonlar (Motion kütüphanesi): sayfa geçişleri, kartların akışı, sürükle-bırakta yumuşak hareket, dolan ilerleme halkaları; prefers-reduced-motion'a uyar
-- [ ] Kutlama ve seri: iş bitince küçük konfeti/titreşim, gün hedefine ulaşınca kutlama, "üst üste N gün planladın" serisi
-- [ ] Daha güzel grafikler: analiz ve haftalık sayfada animasyonlu, dokununca detay gösteren grafikler; daha canlı enerji haritası
-- [ ] Tema seçimi: birkaç renk teması + koyu tema (Ayarlar), uygulama ikonu ve açılış ekranı
-- [ ] Telefonda ve bilgisayarda hız: animasyonlar akıcı, sayfa açılışı yavaşlamaz
+- [x] Canlı animasyonlar (Motion kütüphanesi): sayfa geçişleri, kartların akışı, sürükle-bırakta yumuşak hareket, dolan ilerleme halkaları; prefers-reduced-motion'a uyar
+- [x] Kutlama ve seri: iş bitince küçük konfeti/titreşim, gün hedefine ulaşınca kutlama, "üst üste N gün planladın" serisi
+- [x] Daha güzel grafikler: analiz ve haftalık sayfada animasyonlu, dokununca detay gösteren grafikler; daha canlı enerji haritası
+- [x] Tema seçimi: birkaç renk teması + koyu tema (Ayarlar), uygulama ikonu ve açılış ekranı
+- [x] Telefonda ve bilgisayarda hız: animasyonlar akıcı, sayfa açılışı yavaşlamaz
 
 ---
 

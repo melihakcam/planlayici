@@ -65,7 +65,7 @@ export default function GuneBasla() {
   return (
     <section className="card flex flex-wrap items-center gap-3">
       <Sunrise className="shrink-0 text-brand-600" size={22} />
-      <p className="min-w-0 flex-1 text-sm">
+      <p className="min-w-[14rem] flex-1 text-sm">
         Gün <b>{fmtTime(new Date(st.startMs))}</b>&apos;de başladı · planlama{" "}
         <b>{fmtTime(new Date(end))}</b>&apos;e kadar {st.endMs ? "(senin belirlediğin bitiş)" : "(uyanıklık süresine göre)"}
       </p>

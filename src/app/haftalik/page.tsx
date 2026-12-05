@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { ColumnChart, type Col } from "@/components/charts";
 import { CountUp } from "@/components/motion";
 import SeriRozeti from "@/components/SeriRozeti";
+import TutarlilikHaritasi from "@/components/TutarlilikHaritasi";
 import { emitChanged, toast } from "@/components/toast";
 import { api, fmtDate, fmtMinutes, relDay, useApi } from "@/lib/client";
 import type { ProjectStats } from "@/lib/types";
@@ -90,6 +91,7 @@ export default function WeekPage() {
       </header>
 
       {offset === 0 && <SeriRozeti tone="dark" />}
+      {offset === 0 && <TutarlilikHaritasi />}
 
       {!w ? (
         <div className="space-y-3" aria-busy="true" aria-label="Yükleniyor"><div className="skeleton h-28" /><div className="skeleton h-28" /><div className="skeleton h-28" /></div>

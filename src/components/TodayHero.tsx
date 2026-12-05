@@ -5,7 +5,7 @@ import Link from "next/link";
 import { fmtMinutes, fmtTime } from "@/lib/client";
 import type { Progress } from "@/lib/progress";
 import type { EventRow, Task } from "@/lib/types";
-import { CountUp } from "./motion";
+import { AnimatedCounter } from "./rare/animated-counter";
 import { Ring } from "./Ring";
 import SeriRozeti from "./SeriRozeti";
 
@@ -77,7 +77,7 @@ export default function TodayHero({
       <div className="relative grid gap-5 p-5 md:grid-cols-[auto_1fr] md:p-7 lg:grid-cols-[auto_1fr_auto]">
         <Ring value={score} size={132} stroke={12} color="#ffffff" track="rgb(255 255 255 / 0.25)" label={`Günlük hedefin yüzde ${Math.round(score * 100)} tamamlandı`}>
           <span className="text-3xl font-extrabold tabular-nums tracking-tight">
-            <CountUp value={Math.round(score * 100)} />%
+            <AnimatedCounter value={Math.round(score * 100)} />%
           </span>
           <span className="text-[11px] font-medium text-white/80">günlük hedef</span>
         </Ring>
@@ -114,13 +114,13 @@ export default function TodayHero({
             label="Odak"
             value={
               <>
-                <CountUp value={p?.focusMinutes ?? 0} />/{p?.focusGoal ?? 120} dk
+                <AnimatedCounter value={p?.focusMinutes ?? 0} separator="" />/{p?.focusGoal ?? 120} dk
               </>
             }
           />
           <Mini icon={<Star size={16} />} tone="" label="En önemli" value={
               <>
-                <CountUp value={p?.topDone ?? 0} />/{p?.topTotal ?? 0}
+                <AnimatedCounter value={p?.topDone ?? 0} />/{p?.topTotal ?? 0}
               </>
             }
           />

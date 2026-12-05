@@ -1,16 +1,13 @@
 "use client";
 
-import { AnimatePresence, LazyMotion, MotionConfig, m } from "motion/react";
+import { AnimatePresence, LazyMotion, MotionConfig, domMax, m } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
-// Hareket özellikleri sayfa açılışını bloklamasın diye ayrı parçadan, tembel yüklenir.
-const loadFeatures = () => import("./motion-features").then((r) => r.default);
-
-/** Tüm uygulama: tembel yüklenen motion + "hareketi azalt" ayarına saygı */
+/** Tüm uygulama: motion özellikleri eşzamanlı yüklenir (içerik hiçbir koşulda görünmez kalmasın) + "hareketi azalt" ayarına saygı */
 export function MotionProvider({ children }: { children: React.ReactNode }) {
   return (
     <MotionConfig reducedMotion="user">
-      <LazyMotion features={loadFeatures} strict>
+      <LazyMotion features={domMax} strict>
         {children}
       </LazyMotion>
     </MotionConfig>
@@ -21,26 +18,21 @@ export { AnimatePresence, m };
 
 const EASE = [0.2, 0.7, 0.2, 1] as const;
 
-/** Sayfa geçişi: kısa solma + hafif yükselme */
+/** Sayfa geçişi: yalnızca CSS animasyonu; JS çalışmasa da içerik her zaman görünür */
 export function PageTransition({ id, children }: { id: string; children: React.ReactNode }) {
   return (
-    <m.div key={id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: EASE }}>
+    <div key={id} className="page-enter">
       {children}
-    </m.div>
+    </div>
   );
 }
 
-/** Kartların sırayla belirmesi (i: sıra numarası) */
+/** Kartların sırayla belirmesi (i: sıra numarası); CSS animasyonu */
 export function Rise({ i = 0, className, children }: { i?: number; className?: string; children: React.ReactNode }) {
   return (
-    <m.div
-      className={className}
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, ease: EASE, delay: Math.min(i, 6) * 0.05 }}
-    >
+    <div className={`rise-in ${className ?? ""}`} style={{ animationDelay: `${Math.min(i, 6) * 50}ms` }}>
       {children}
-    </m.div>
+    </div>
   );
 }
 

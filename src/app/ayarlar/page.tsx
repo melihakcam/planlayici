@@ -508,6 +508,16 @@ export default function SettingsPage() {
           </div>
         </>
       )}
+
+      <section className="card space-y-1 text-sm">
+        <h2 className="font-semibold">Hakkında</h2>
+        <p className="muted">
+          Arayüz bileşenleri:{" "}
+          <a href="https://rareui.com" target="_blank" rel="noreferrer" className="font-medium text-brand-600 underline">
+            Rare UI
+          </a>
+        </p>
+      </section>
     </div>
   );
 }
