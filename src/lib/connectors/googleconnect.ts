@@ -3,6 +3,7 @@ import { cleanLabel } from "./service";
 import { saveConnection, syncConnection } from "./store";
 import { getJson } from "./util";
 import { appUrl, redirectUri } from "../google";
+import { notifyConnectorImports } from "../push";
 
 /** Google yetkilendirme kodunu Gmail/Drive bağlantısına çevirir (takvim bağlantısından ayrı saklanır). */
 export async function connectGoogleService(service: "gmail" | "drive", code: string) {
@@ -24,7 +25,8 @@ export async function connectGoogleService(service: "gmail" | "drive", code: str
     { refresh_token: tok.refresh_token, access_token: tok.access_token, expires_at: String(Date.now() + tok.expires_in * 1000) },
     service === "gmail" ? { label: cleanLabel(undefined) } : {},
   );
-  await syncConnection(service);
+  const r = await syncConnection(service);
+  if (r.created.length) await notifyConnectorImports([{ service, created: r.created }]);
 }
 
 export const baglantilarUrl = (q: string) => `${appUrl()}/baglantilar?${q}`;

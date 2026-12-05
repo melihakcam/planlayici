@@ -52,6 +52,10 @@ export type Settings = {
     eventsMin: number;
     /** Son tarihler: önceki akşam 20:00 ve o gün 09:00 */
     deadlines: boolean;
+    /** ClickUp'tan yeni iş eklendiğinde */
+    clickupNew: boolean;
+    /** Gmail ve Slack'ten gelen kutusuna yeni öğe düştüğünde */
+    inboxNew: boolean;
     /** "Yarını planla" hatırlatma saati ("" = kapalı) */
     planTime: string;
     /** Sabah özeti (Güne başla'dan sonra) */
@@ -101,6 +105,8 @@ export const DEFAULT_SETTINGS: Settings = {
     classesMin: 10,
     eventsMin: 10,
     deadlines: true,
+    clickupNew: true,
+    inboxNew: true,
     planTime: "21:30",
     morning: true,
     status: true,
@@ -129,6 +135,8 @@ export function normalizeNotify(raw: unknown): Settings["notify"] {
     classesMin: int(r.classesMin, d.classesMin, 120),
     eventsMin: int(r.eventsMin, d.eventsMin, 1440),
     deadlines: flag(r.deadlines, d.deadlines),
+    clickupNew: flag(r.clickupNew, d.clickupNew),
+    inboxNew: flag(r.inboxNew, d.inboxNew),
     planTime: r.planTime === "" ? "" : hmOr(r.planTime, d.planTime),
     morning: flag(r.morning, d.morning),
     status: flag(r.status, d.status),

@@ -127,6 +127,14 @@ export default function PushCard({ notify, onChange }: { notify: Notify; onChang
           <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.deadlines} onChange={(e) => set({ deadlines: e.target.checked })} />
         </label>
         <label className="flex min-h-11 items-center justify-between gap-3">
+          <span className="text-sm">ClickUp&apos;tan yeni iş</span>
+          <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.clickupNew} onChange={(e) => set({ clickupNew: e.target.checked })} />
+        </label>
+        <label className="flex min-h-11 items-center justify-between gap-3">
+          <span className="text-sm">Gelen kutusuna yeni öğe (Gmail, Slack)</span>
+          <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.inboxNew} onChange={(e) => set({ inboxNew: e.target.checked })} />
+        </label>
+        <label className="flex min-h-11 items-center justify-between gap-3">
           <span className="text-sm">Blok bitince &quot;Bitti / Yarım / Yapmadım&quot;</span>
           <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.blockEnd} onChange={(e) => set({ blockEnd: e.target.checked })} />
         </label>

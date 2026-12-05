@@ -19,6 +19,7 @@ Google Takvim ile **iki yönlü senkronize** çalışan kişisel program uygulam
 - **Planlama modu:** *Öner, ben onaylayayım* (varsayılan) ya da *Otomatik kur + geri al*. Otomatik modda yarının planı akşam kendiliğinden kurulur, kayan işler (bitişi 90 dakikadan eski, yanıtsız bloklar) yeniden planlanır, Güne başla deyince plan uyanma saatine göre kaydırılır. Her değişiklik bildirilir ve Bugün ekranından (ya da bildirimdeki bağlantıdan) **24 saat boyunca tek dokunuşla geri alınır**. Yalnızca görev blokları değişir; Google'daki diğer etkinliklere dokunulmaz. Geri alınan yeniden plan bir daha kendiliğinden yapılmaz.
 - **Yarının planı:** Planla → Yarın ekranı mevcut motorla (sıralama, kapasite, ders ve iş saatleri) hesaplanır; akşam bildirimi "Yarını planlayalım" (Otomatik modda "Yarının planı hazır · geri al").
 - **Özetler:** sabah (Güne başla'dan sonra), gün içi (varsayılan 13:00 ve 17:00) ve akşam; Bugün ekranında "Günün özeti" kartı. Kural tabanlı, ücretsiz.
+- **Bağlantı bildirimleri:** ClickUp'tan yeni iş geldiğinde (tek işte başlığıyla, çok işte sayıyla) ve Gmail/Slack gelen kutusuna yeni öğe düştüğünde tek bildirim gider. İkisi de Ayarlar → Telefon bildirimleri'nden kapatılabilir; sessiz saatte gönderilmez.
 - **Sessiz saatler:** varsayılan 00:30–07:30. Güne başla'ya bastıysan ve gün sürüyorsa uyanık sayılırsın. Basmadıysan özetler, son tarihler ve plan hatırlatması "en erken bildirim saati"nden (varsayılan 11:00) önce gelmez.
 - Hepsi 5 dakikada bir çalışan `/api/tick` üzerinden gider. Bildirim anahtarları (VAPID) yoksa gönderim atlanır ama otomatik plan ve özetler yine çalışır. Yeni ortam değişkeni yoktur.
 
@@ -154,7 +155,8 @@ Adresi telefonda açın, kullanıcı adı ve şifrenizle girin ve ana ekrana ekl
 
 ### Adım 4 — Her yerden yakalama
 - **Paylaş menüsü:** Telefonda uygulama ana ekrandayken WhatsApp'ta mesaja uzun bas → Paylaş → Planlayıcı. Mesaj gelen kutusuna düşer; içinde tarih ya da saat varsa ("yarın 15:00 toplantı") hazır bir görev/etkinlik önerisi çıkar.
-- **Link önerisi:** Paylaşılan bağlantının başlığı sunucuda okunur (yalnızca http/https; özel ve yerel adresler engelli; 5 sn, 512 KB, en çok 3 yönlendirme, çerezsiz). Sayfada son gün ya da etkinlik zamanı varsa gelen kutusunda "Görev: … · son gün 12 Ara" ya da "Etkinlik: 14 Ara 19:00" önerisi çıkar; **Ekle**'ye basmadan hiçbir şey eklenmez.
+- **Gelen kutusu düğmeleri:** Her öğede **Göreve ekle** ve **Takvime ekle** düğmesi vardır; ikisi de başlık, tarih/saat ve süre önceden doldurulmuş bir form açar. Onaylayana kadar hiçbir şey eklenmez; **Arşivle** öğeyi listeden kaldırır.
+- **Link önerisi:** Paylaşılan bağlantının başlığı sunucuda okunur (yalnızca http/https; özel ve yerel adresler engelli; 5 sn, 512 KB, en çok 3 yönlendirme, çerezsiz). Sayfada son gün ya da etkinlik zamanı varsa formdaki alanlar bunlarla doldurulur.
 - **Chrome eklentisi:** `extension/` klasörü; kurulum için `extension/README.md`. Ayarlar → *Yakalama anahtarları*'ndan kişisel anahtar oluşturulur (bir kez gösterilir, yalnızca özeti saklanır). Eklenti `POST /api/yakala` ucuna `Authorization: Bearer <anahtar>` ile `{text, url, title, selection}` gönderir; dakikada en çok 30 kayıt.
 - **Yer imi düğmesi:** Ayarlar'daki düğme yer imleri çubuğuna sürüklenir; başka bir sitedeki sayfa uygulamaya taşınırken eklemeden önce onay sorulur. Bazı siteler (sıkı içerik güvenlik politikası) yer imi betiğini engelleyebilir; orada eklentiyi kullan.
 - Yeni ortam değişkeni gerekmez.
@@ -184,13 +186,16 @@ Adresi telefonda açın, kullanıcı adı ve şifrenizle girin ve ana ekrana ekl
 4. **Bağlantılar → Notion**: anahtarı ve bağlantıyı yapıştır. Oluşturulan/düzenlenen sayfalar **görev** olur; ilk tarih sütunu son tarih yapılır.
 
 ### ClickUp
-1. ClickUp'ta sol alt profil resmi → **Settings → Apps → API Token → Generate** (`pk_…`).
+1. ClickUp → profil resmi → **Settings → ClickUp API → Create token** (süre olarak en uzun/süresiz seç) → anahtarı kopyala.
 2. **Bağlantılar → ClickUp**'a yapıştır. Sana atanan açık işler görev olur; sonraki eşitlemelerde başlık ve tarih güncellenir, ClickUp'ta kapanan iş burada biter.
 
 ### Slack
-1. https://api.slack.com/apps → **Create New App → From scratch**, çalışma alanını seç.
-2. **OAuth & Permissions → User Token Scopes** altına `stars:read` ve yedek için `reactions:read` ekle → **Install to Workspace**.
-3. **User OAuth Token**'ı (`xoxp-…`) kopyala, **Bağlantılar → Slack**'e yapıştır.
+1. https://api.slack.com/apps → **Create New App → Paste a manifest**. Manifest olarak şunu yapıştır:
+   ```json
+   {"display_information":{"name":"Planlayıcı"},"oauth_config":{"scopes":{"user":["stars:read","reactions:read"]}},"settings":{"org_deploy_enabled":false,"socket_mode_enabled":false,"token_rotation_enabled":false}}
+   ```
+2. **Install to Workspace**.
+3. **User OAuth Token**'ı (`xoxp-…`) kopyala, **Bağlantılar → Slack**'e yapıştır. (Aynı manifest Bağlantılar sayfasında kopyalanabilir halde durur.)
 4. Yöntem: önce Kaydedilenler (Saved items, `stars.list`) denenir. Slack bunu belirtece kapatmışsa mesaja **:pushpin:** tepkisi verdiğin mesajlar alınır. Metin en fazla 300 karakter ve bağlantı saklanır.
 
 ## 5. Teknik notlar

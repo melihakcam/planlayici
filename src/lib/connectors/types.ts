@@ -29,6 +29,12 @@ export type ConnectorCtx = {
 
 export type FetchResult = { items: ConnectorItem[]; cursor: string | null };
 
+/** Eşitlemede yerel olarak yeni oluşturulan öğe; bildirim gruplaması bunu kullanır. */
+export type ImportedItem = Pick<ConnectorItem, "kind" | "title" | "done">;
+
+/** Aynı eşitlemede bir servisten gelen yeni öğeler. */
+export type ImportBatch = { service: ServiceId; created: ImportedItem[] };
+
 export interface Connector {
   id: ServiceId;
   name: string;

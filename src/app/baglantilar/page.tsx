@@ -1,6 +1,6 @@
 "use client";
 
-import { ExternalLink, Link2, RefreshCw, Unplug } from "lucide-react";
+import { Copy, ExternalLink, Link2, RefreshCw, Unplug } from "lucide-react";
 import { useEffect, useState } from "react";
 import { emitChanged, toast } from "@/components/toast";
 import { api, useApi } from "@/lib/client";
@@ -9,6 +9,7 @@ type Service = {
   id: "gmail" | "drive" | "notion" | "clickup" | "slack";
   name: string;
   imports: string;
+  setup: string;
   auth: "google" | "token";
   connected: boolean;
   lastSyncMs: number | null;
@@ -17,15 +18,8 @@ type Service = {
 };
 type Overview = { keyReady: boolean; googleReady: boolean; services: Service[] };
 
-const HOW: Record<Service["id"], string> = {
-  gmail: "Google izin ekranı açılır; yalnızca posta okuma izni istenir. Bir postayı yıldızla ya da etiket adıyla işaretle, 15 dakika içinde gelen kutuna düşer.",
-  drive: "Google izin ekranı açılır; yalnızca dosya adlarını ve bağlantılarını görme izni istenir (içerik okunmaz).",
-  notion:
-    "1) notion.so/profile/integrations adresinde yeni bir “internal integration” oluştur ve gizli anahtarı kopyala. 2) Veritabanı sayfasında ••• → Bağlantılar → entegrasyonunu ekle (paylaşmazsan Notion hiçbir şey göstermez). 3) Veritabanı bağlantısını yapıştır.",
-  clickup: "ClickUp → profil resmin → Ayarlar → Apps → “API Token” bölümünden kişisel anahtarı oluştur (pk_ ile başlar).",
-  slack:
-    "api.slack.com/apps üzerinde uygulama oluştur, “User Token Scopes” altına stars:read (ve yedek için reactions:read) ekle, uygulamayı çalışma alanına kur ve xoxp- ile başlayan kullanıcı anahtarını yapıştır. Önce Kaydedilenler (stars.list) denenir; anahtarına kapalıysa :pushpin: tepkisi verdiğin mesajlar alınır.",
-};
+const SLACK_MANIFEST =
+  '{"display_information":{"name":"Planlayıcı"},"oauth_config":{"scopes":{"user":["stars:read","reactions:read"]}},"settings":{"org_deploy_enabled":false,"socket_mode_enabled":false,"token_rotation_enabled":false}}';
 
 const ERR: Record<string, string> = {
   iptal: "Bağlantı iptal edildi.",
@@ -79,6 +73,17 @@ function Card({ s, keyReady, googleReady, reload }: { s: Service; keyReady: bool
   const [token, setToken] = useState("");
   const [db, setDb] = useState("");
   const [label, setLabel] = useState(s.config.label ?? "Planlayıcı");
+  const [copied, setCopied] = useState(false);
+  const copyManifest = async () => {
+    try {
+      await navigator.clipboard.writeText(SLACK_MANIFEST);
+      setCopied(true);
+      toast("Manifest kopyalandı", "success");
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast("Kopyalanamadı; metni elle seçip kopyala", "error");
+    }
+  };
   const act = async (fn: () => Promise<unknown>, ok?: string) => {
     setBusy(true);
     try {
@@ -130,7 +135,20 @@ function Card({ s, keyReady, googleReady, reload }: { s: Service; keyReady: bool
         </>
       ) : (
         <>
-          <p className="muted text-xs">{HOW[s.id]}</p>
+          <p className="muted text-xs">{s.setup}</p>
+          {s.id === "slack" && (
+            <div className="space-y-2 rounded-xl border border-theme p-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-medium">Slack manifest</p>
+                <button type="button" className="btn-ghost px-2.5 py-1 text-xs" onClick={copyManifest}>
+                  <Copy size={14} /> {copied ? "Kopyalandı" : "Kopyala"}
+                </button>
+              </div>
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/5 p-2 text-[11px] leading-relaxed dark:bg-white/5">
+                {SLACK_MANIFEST}
+              </pre>
+            </div>
+          )}
           {s.auth === "google" ? (
             googleReady && keyReady ? (
               <>

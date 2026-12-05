@@ -1,6 +1,8 @@
 import webpush from "web-push";
+import { buildConnectorNotifications } from "./connectors/notify";
+import type { ImportBatch } from "./connectors/types";
 import { addDays, all, FIRST_USER_ID, get, me, nowIso, parseYmd, run, runAs, tryLock, ymd } from "./db";
-import { notifyAllowed } from "./engine/notify";
+import { inQuiet, notifyAllowed } from "./engine/notify";
 import { getDayState } from "./gun";
 import { generateBrief, getBrief, type BriefKey } from "./ozet";
 import { autoReplan } from "./scheduler";
@@ -71,6 +73,25 @@ export async function sendToAll(msg: PushMessage) {
     }
   }
   return sent;
+}
+
+/**
+ * Bağlantı eşitlemesinde yeni gelen işleri/öğeleri bildirir. Yalnızca bağlantının sahibine (geçerli kullanıcı)
+ * gider; tercihlere ve sessiz saatlere uyar. Sessiz saatte gönderilmez, biriktirilmez.
+ */
+export async function notifyConnectorImports(batches: ImportBatch[], now = Date.now()): Promise<number> {
+  if (!batches.length) return 0;
+  try {
+    const n = (await getSettings()).notify;
+    if (inQuiet(now, n.quiet)) return 0;
+    const messages = buildConnectorNotifications(batches, { clickupNew: n.clickupNew, inboxNew: n.inboxNew });
+    let sent = 0;
+    for (const m of messages) sent += await sendToAll(m);
+    return sent;
+  } catch (e) {
+    console.error("[bağlantı bildirimi]", (e as Error).message);
+    return 0;
+  }
 }
 
 /** Anahtar daha önce kullanılmadıysa kaydeder ve true döner (aynı bildirim iki kez gitmesin). */

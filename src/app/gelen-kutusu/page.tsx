@@ -1,14 +1,15 @@
 "use client";
 
-import { Archive, CalendarClock, CalendarPlus, Check, Clock, ExternalLink, Flag, Inbox, Plus, Timer, User, Zap } from "lucide-react";
+import { Archive, CalendarClock, CalendarPlus, Check, Clock, ExternalLink, Flag, Inbox, Timer, User, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { EmptyInbox } from "@/components/Illustrations";
+import Modal from "@/components/Modal";
 import { AnimatePresence, m } from "@/components/motion";
 import { emitChanged, onChanged, toast } from "@/components/toast";
-import { addDays, api, relDay, useApi, ymd } from "@/lib/client";
+import { api, relDay, useApi } from "@/lib/client";
 import { onPending, pendingCount } from "@/lib/capture";
 import type { InboxItem } from "@/lib/inbox";
-import { suggest, type Suggestion } from "@/lib/oneri";
+import { suggest } from "@/lib/oneri";
 import { parseTask, type ParsedTask } from "@/lib/parse";
 import { PRIORITY_LABEL, type Project, type Task, type TimePref } from "@/lib/types";
 import type { User as UserT } from "@/lib/users";
@@ -24,11 +25,22 @@ function prefOf(p: ParsedTask): TimePref | null {
   return h < 12 ? "sabah" : h < 17 ? "ogle" : "aksam";
 }
 
+type Editor = {
+  id: string;
+  mode: "task" | "event";
+  title: string;
+  due: string;
+  date: string;
+  time: string;
+  duration: number;
+};
+
 export default function InboxPage() {
   const items = useApi<InboxItem[]>("/api/inbox");
   const who = useApi<{ me: string; users: UserT[] }>("/api/kullanicilar");
   const [busy, setBusy] = useState<string | null>(null);
   const [pending, setPending] = useState(0);
+  const [form, setForm] = useState<Editor | null>(null);
 
   useEffect(() => onChanged(items.reload));
   useEffect(() => {
@@ -42,7 +54,7 @@ export default function InboxPage() {
     emitChanged();
   };
 
-  const toTask = async (it: InboxItem) => {
+  const createTaskFrom = async (it: InboxItem, title: string, due: string) => {
     setBusy(it.id);
     try {
       const p = parseTask(it.text);
@@ -61,8 +73,8 @@ export default function InboxPage() {
       }
       const task = await api<Task>("/api/tasks", {
         body: {
-          title: p.title || it.text,
-          due: p.due,
+          title: title.trim() || p.title || it.text,
+          due: due || null,
           priority: p.priority ?? 4,
           duration_min: p.duration ?? 30,
           project_id: projectId,
@@ -73,7 +85,8 @@ export default function InboxPage() {
         },
       });
       await done(it.id);
-      toast(`"${task.title}" göreve çevrildi`, "success");
+      toast(`"${task.title}" göreve eklendi`, "success");
+      setForm(null);
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -81,33 +94,44 @@ export default function InboxPage() {
     }
   };
 
-  /** Öneriyi onayla: görev ya da takvim etkinliği olarak ekle (metinden gelen görev önerisi eski "Görev yap" akışını kullanır). */
-  const accept = async (it: InboxItem, sg: Suggestion) => {
-    if (sg.from === "metin" && sg.kind === "gorev") return toTask(it);
+  const createEventFrom = async (it: InboxItem, title: string, date: string, time: string, duration: number) => {
+    if (!date || !time) return toast("Tarih ve başlangıç saati gerekli", "error");
+    const start = new Date(`${date}T${time}:00`);
+    if (Number.isNaN(start.getTime())) return toast("Geçersiz tarih", "error");
+    const end = new Date(start.getTime() + Math.max(5, duration) * 60_000);
     setBusy(it.id);
     try {
-      if (sg.kind === "etkinlik" && sg.date) {
-        const base = { title: sg.title, description: it.url ?? "" };
-        if (sg.time) {
-          const start = new Date(`${sg.date}T${sg.time}:00`);
-          await api("/api/events", { body: { ...base, start: start.toISOString(), end: new Date(start.getTime() + (sg.durationMin ?? 60) * 60_000).toISOString() } });
-        } else {
-          await api("/api/events", { body: { ...base, allDay: true, start: sg.date, end: ymd(addDays(new Date(`${sg.date}T00:00:00`), 1)) } });
-        }
-        await done(it.id);
-        toast(`"${sg.title}" takvime eklendi`, "success");
-      } else {
-        const task = await api<Task>("/api/tasks", {
-          body: { title: sg.title, due: sg.date, priority: 4, duration_min: sg.durationMin ?? 30, notes: it.url ?? undefined },
-        });
-        await done(it.id);
-        toast(`"${task.title}" göreve çevrildi`, "success");
-      }
+      await api("/api/events", {
+        body: { title: title.trim() || it.text, description: it.url ?? "", start: start.toISOString(), end: end.toISOString() },
+      });
+      await done(it.id);
+      toast(`"${title.trim() || it.text}" takvime eklendi`, "success");
+      setForm(null);
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
       setBusy(null);
     }
+  };
+
+  const openTask = (it: InboxItem) => {
+    const p = parseTask(it.text);
+    const sg = suggest(it.text, it.info);
+    setForm({ id: it.id, mode: "task", title: sg?.title ?? p.title ?? it.text, due: sg?.date ?? p.due ?? "", date: "", time: "", duration: 60 });
+  };
+
+  const openEvent = (it: InboxItem) => {
+    const p = parseTask(it.text);
+    const sg = suggest(it.text, it.info);
+    setForm({
+      id: it.id,
+      mode: "event",
+      title: sg?.title ?? p.title ?? it.text,
+      due: "",
+      date: sg?.date ?? p.due ?? "",
+      time: sg?.time ?? p.time ?? "",
+      duration: sg?.durationMin ?? p.duration ?? 60,
+    });
   };
 
   const archive = async (it: InboxItem) => {
@@ -122,6 +146,7 @@ export default function InboxPage() {
   };
 
   const list = items.data ?? [];
+  const editingItem = form ? list.find((x) => x.id === form.id) : undefined;
   const chip = "chip bg-gray-100 dark:bg-white/10";
   return (
     <div className="mx-auto max-w-2xl">
@@ -145,8 +170,6 @@ export default function InboxPage() {
         <AnimatePresence initial={false}>
         {list.map((it) => {
           const p = parseTask(it.text);
-          const sg = suggest(it.text, it.info);
-          const confident = Boolean(p.due || p.duration);
           return (
             <m.li
               key={it.id}
@@ -160,14 +183,6 @@ export default function InboxPage() {
                   <ExternalLink size={12} aria-hidden /> {SOURCE_NAME[it.source] ? `Kaynağı aç (${SOURCE_NAME[it.source]})` : it.info?.host || it.url}
                 </a>
               )}
-              {sg && (
-                <div className="mt-2 flex items-center gap-2 rounded-xl bg-brand-50 px-3 py-2 text-sm dark:bg-brand-500/15">
-                  <span className="min-w-0 flex-1 break-words">{sg.label}</span>
-                  <button className="btn-primary shrink-0" disabled={busy === it.id} onClick={() => accept(it, sg)}>
-                    {sg.kind === "etkinlik" ? <CalendarPlus size={16} aria-hidden /> : <Plus size={16} aria-hidden />} Ekle
-                  </button>
-                </div>
-              )}
               <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
                 {p.due && <span className="chip bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-100"><CalendarClock size={12} aria-hidden /> {relDay(p.due)}</span>}
                 {(p.time || p.timePref) && <span className={chip}><Clock size={12} aria-hidden /> {p.time ?? PREF[p.timePref!]}</span>}
@@ -180,19 +195,76 @@ export default function InboxPage() {
                   {new Date(it.created_at).toLocaleString("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                 </span>
               </div>
-              <div className="mt-3 flex gap-2">
-                <button className={confident ? "btn-primary" : "btn-ghost"} disabled={busy === it.id} onClick={() => toTask(it)}>
-                  <Check size={16} /> Görev yap
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <button className="btn-primary min-w-0" disabled={busy === it.id} onClick={() => openTask(it)}>
+                  <Check size={16} className="shrink-0" aria-hidden /> Göreve ekle
                 </button>
-                <button className="btn-ghost" disabled={busy === it.id} onClick={() => archive(it)}>
-                  <Archive size={16} /> Arşivle
+                <button className="btn-ghost min-w-0" disabled={busy === it.id} onClick={() => openEvent(it)}>
+                  <CalendarPlus size={16} className="shrink-0" aria-hidden /> Takvime ekle
                 </button>
               </div>
+              <button className="btn-ghost mt-2 w-full" disabled={busy === it.id} onClick={() => archive(it)}>
+                <Archive size={16} aria-hidden /> Arşivle
+              </button>
             </m.li>
           );
         })}
         </AnimatePresence>
       </ul>
+
+      <Modal open={!!form} onClose={() => setForm(null)} title={form?.mode === "event" ? "Takvime ekle" : "Göreve ekle"}>
+        {form && editingItem && (
+          <div className="space-y-3">
+            <label className="block">
+              <span className="label">Başlık</span>
+              <input className="input" autoFocus value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+            </label>
+            {form.mode === "task" ? (
+              <label className="block">
+                <span className="label">Son gün (isteğe bağlı)</span>
+                <input type="date" className="input" value={form.due} onChange={(e) => setForm({ ...form, due: e.target.value })} />
+              </label>
+            ) : (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="label">Tarih</span>
+                    <input type="date" className="input" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+                  </label>
+                  <label className="block">
+                    <span className="label">Başlangıç saati</span>
+                    <input type="time" className="input" value={form.time} onChange={(e) => setForm({ ...form, time: e.target.value })} />
+                  </label>
+                </div>
+                <label className="block">
+                  <span className="label">Süre (dakika)</span>
+                  <input
+                    type="number"
+                    className="input"
+                    min={5}
+                    max={480}
+                    value={form.duration}
+                    onChange={(e) => setForm({ ...form, duration: Math.min(480, Math.max(5, Number(e.target.value) || 5)) })}
+                  />
+                </label>
+              </>
+            )}
+            <div className="flex justify-end">
+              <button
+                className="btn-primary"
+                disabled={busy === form.id}
+                onClick={() =>
+                  form.mode === "task"
+                    ? createTaskFrom(editingItem, form.title, form.due)
+                    : createEventFrom(editingItem, form.title, form.date, form.time, form.duration)
+                }
+              >
+                {form.mode === "task" ? "Göreve ekle" : "Takvime ekle"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

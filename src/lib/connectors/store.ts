@@ -1,11 +1,20 @@
 import { all, get, me, nowIso, run, runAs, uid } from "../db";
+import { notifyConnectorImports } from "../push";
 import { getTask, createTask, updateTask } from "../tasks";
 import { listUsers } from "../users";
 import { decryptCreds, encryptCreds } from "./crypto";
 import { CONNECTORS, isService } from "./index";
 import { SYNC_TIMEOUT_MS, syncTimeoutFor, withTimeout } from "./timeout";
 import { planItems, type KnownMap } from "./plan";
-import { MAX_ITEMS, SYNC_EVERY_MS, type ConnectorCtx, type ConnectorItem, type ServiceId } from "./types";
+import {
+  MAX_ITEMS,
+  SYNC_EVERY_MS,
+  type ConnectorCtx,
+  type ConnectorItem,
+  type ImportBatch,
+  type ImportedItem,
+  type ServiceId,
+} from "./types";
 
 type Row = {
   user_id: string;
@@ -95,6 +104,7 @@ async function applyItems(service: ServiceId, items: ConnectorItem[]) {
   const known = await knownMap(service, ids);
   const { create, update } = planItems(items, known, MAX_ITEMS);
   let imported = 0;
+  const created: ImportedItem[] = [];
   for (const it of create) {
     // Önce kimlik "sahiplenilir": eşzamanlı iki eşitleme aynı öğeyi iki kez oluşturamaz.
     const claim = await run(
@@ -113,6 +123,7 @@ async function applyItems(service: ServiceId, items: ConnectorItem[]) {
       }
       await run("UPDATE connector_items SET local_id = ? WHERE user_id = @me AND service = ? AND external_id = ?", [localId, service, it.externalId]);
       imported++;
+      created.push({ kind: it.kind, title: it.title, done: it.done });
     } catch (e) {
       await run("DELETE FROM connector_items WHERE user_id = @me AND service = ? AND external_id = ?", [service, it.externalId]);
       throw e;
@@ -127,7 +138,7 @@ async function applyItems(service: ServiceId, items: ConnectorItem[]) {
     if (item.done && cur.status !== "done") patch.status = "done";
     if (Object.keys(patch).length) await updateTask(localId, patch);
   }
-  return imported;
+  return { imported, created };
 }
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Bilinmeyen hata").slice(0, 300);
@@ -149,10 +160,12 @@ export async function testCredentials(service: ServiceId, creds: Record<string, 
   );
 }
 
+export type SyncResult = { imported: number; error: string | null; created: ImportedItem[] };
+
 /** Geçerli kullanıcı için tek bağlantıyı eşitler. Hata dışarı fırlamaz; durum satıra yazılır. */
-export async function syncConnection(service: ServiceId, now = Date.now(), timeoutMs = SYNC_TIMEOUT_MS): Promise<{ imported: number; error: string | null }> {
+export async function syncConnection(service: ServiceId, now = Date.now(), timeoutMs = SYNC_TIMEOUT_MS): Promise<SyncResult> {
   const row = await get<Row>("SELECT * FROM connections WHERE user_id = @me AND service = ?", [service]);
-  if (!row) return { imported: 0, error: "Bağlantı yok" };
+  if (!row) return { imported: 0, error: "Bağlantı yok", created: [] };
   try {
     const makeCtx = (signal: AbortSignal): ConnectorCtx => ({
       userId: me(),
@@ -167,18 +180,18 @@ export async function syncConnection(service: ServiceId, now = Date.now(), timeo
       signal,
     });
     const res = await withTimeout((signal) => CONNECTORS[service].fetchNew(makeCtx(signal)), Math.max(1, timeoutMs));
-    const imported = await applyItems(service, res.items);
+    const applied = await applyItems(service, res.items);
     await run("UPDATE connections SET cursor = ?, last_sync_ms = ?, last_attempt_ms = ?, last_error = NULL WHERE user_id = @me AND service = ?", [
       res.cursor ?? row.cursor,
       now,
       now,
       service,
     ]);
-    return { imported, error: null };
+    return { imported: applied.imported, error: null, created: applied.created };
   } catch (e) {
     const error = msg(e);
     await run("UPDATE connections SET last_attempt_ms = ?, last_error = ? WHERE user_id = @me AND service = ?", [now, error, service]).catch(() => {});
-    return { imported: 0, error };
+    return { imported: 0, error, created: [] };
   }
 }
 
@@ -197,15 +210,29 @@ export async function syncDueConnections(now = Date.now(), budgetMs = 20_000) {
   let synced = 0;
   let failed = 0;
   let imported = 0;
+  const pending = new Map<string, ImportBatch[]>();
   for (const r of rows) {
     if (Date.now() > stop) break;
     if (!isService(r.service) || !live.has(r.user_id)) continue;
     const remaining = stop - Date.now();
     if (remaining <= 0) break;
-    const res = await runAs(r.user_id, () => syncConnection(r.service as ServiceId, now, syncTimeoutFor(remaining))).catch((e) => ({ imported: 0, error: msg(e) }));
+    const res = await runAs(r.user_id, () => syncConnection(r.service as ServiceId, now, syncTimeoutFor(remaining))).catch(
+      (e) => ({ imported: 0, error: msg(e), created: [] as ImportedItem[] }),
+    );
     synced++;
     imported += res.imported;
-    if (res.error) failed++;
+    if (res.error) {
+      failed++;
+      continue;
+    }
+    if (!res.created.length) continue;
+    const list = pending.get(r.user_id) ?? [];
+    list.push({ service: r.service as ServiceId, created: res.created });
+    pending.set(r.user_id, list);
+  }
+  // Bildirimler kullanıcı başına toplanır: aynı eşitlemede Gmail ve Slack birlikte tek bildirim olur.
+  for (const [userId, batches] of pending) {
+    await runAs(userId, () => notifyConnectorImports(batches, now)).catch((e) => console.error("[bağlantı bildirimi]", (e as Error).message));
   }
   return { synced, failed, imported };
 }

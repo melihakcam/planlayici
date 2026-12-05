@@ -3,6 +3,7 @@ import { cleanLabel, isService, validateInput } from "@/lib/connectors/service";
 import { removeConnection, saveConnection, syncConnection, testCredentials, updateConfig } from "@/lib/connectors/store";
 import { body, json, route } from "@/lib/http";
 import { get } from "@/lib/db";
+import { notifyConnectorImports } from "@/lib/push";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -31,6 +32,7 @@ export const POST = route<Ctx>(async (req, ctx) => {
   }
   await saveConnection(service, creds, config);
   const r = await syncConnection(service);
+  if (r.created.length) await notifyConnectorImports([{ service, created: r.created }]);
   return json({ ok: true, imported: r.imported, ...(r.error ? { warning: r.error } : {}) });
 });
 
