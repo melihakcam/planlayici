@@ -22,6 +22,7 @@ export type TaskInput = Partial<
     | "planned_date"
     | "top_date"
     | "chunk_min"
+    | "no_split"
     | "time_pref"
     | "assignee"
     | "energy"
@@ -205,9 +206,9 @@ export async function createTask(input: TaskInput): Promise<Task> {
   await assertProjectVisibleToAll(input.project_id, me(), assignee);
   await run(
     `INSERT INTO tasks (id, user_id, assignee, title, notes, priority, due, duration_min, status, repeat, project_id, parent_id,
-       chunk_min, time_pref, energy, created_at)
+       chunk_min, no_split, time_pref, energy, created_at)
      VALUES (@id, @me, @assignee, @title, @notes, @priority, @due, @duration_min, 'todo', @repeat, @project_id, @parent_id,
-       @chunk_min, @time_pref, @energy, @created_at)`,
+       @chunk_min, @no_split, @time_pref, @energy, @created_at)`,
     {
       id,
       assignee,
@@ -220,6 +221,7 @@ export async function createTask(input: TaskInput): Promise<Task> {
       project_id: input.project_id || null,
       parent_id: input.parent_id || null,
       chunk_min: cleanChunk(input.chunk_min),
+      no_split: input.no_split ? 1 : 0,
       time_pref: cleanPref(input.time_pref),
       energy: input.energy === "derin" || input.energy === "hafif" ? input.energy : null,
       created_at: nowIso(),
@@ -269,7 +271,7 @@ export async function updateTask(id: string, patch: TaskInput): Promise<Task> {
   await run(
     `UPDATE tasks SET title=@title, notes=@notes, priority=@priority, due=@due, duration_min=COALESCE(@duration_min, duration_min),
       status=@status, repeat=@repeat, project_id=@project_id,
-      chunk_min=@chunk_min, time_pref=@time_pref, assignee=@assignee, completed_at=@completed_at WHERE id=@id`,
+      chunk_min=@chunk_min, no_split=@no_split, time_pref=@time_pref, assignee=@assignee, completed_at=@completed_at WHERE id=@id`,
     {
       id,
       assignee,
@@ -282,6 +284,7 @@ export async function updateTask(id: string, patch: TaskInput): Promise<Task> {
       repeat: next.repeat || null,
       project_id: next.project_id || null,
       chunk_min: cleanChunk(next.chunk_min),
+      no_split: next.no_split ? 1 : 0,
       time_pref: cleanPref(next.time_pref),
       completed_at: completedAt,
     },
@@ -303,6 +306,7 @@ export async function updateTask(id: string, patch: TaskInput): Promise<Task> {
         repeat: cur.repeat,
         project_id: cur.project_id,
         chunk_min: cur.chunk_min,
+        no_split: cur.no_split,
         time_pref: cur.time_pref,
         // Atanmamış görev "oluşturan"a aittir; tamamlayan başkası olsa da sonraki iş aynı kişiye kalsın.
         assignee: cur.assignee ?? cur.user_id,

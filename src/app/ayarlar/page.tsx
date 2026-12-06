@@ -45,6 +45,11 @@ type Settings = {
   dailyMaxMinutes: number;
   dailyFocusGoal: number;
   jobBlock: { days: string; start: string; end: string } | null;
+  shifts: { date: string; start: string; end: string }[];
+  travelWorkMin: number;
+  travelSchoolMin: number;
+  longBreakMin: number;
+  sleep: { bedtime: string; wake: string };
   wakeHours: number;
 };
 
@@ -430,6 +435,26 @@ export default function SettingsPage() {
             <Field label="Güne başladıktan sonra kaç saat planlansın">
               <Num value={form.wakeHours ?? 16} min={6} max={22} onChange={(v) => set({ wakeHours: v })} />
             </Field>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <Field label="Genel yatış saati">
+                <input type="time" className="input py-1.5" value={form.sleep?.bedtime ?? "23:30"} onChange={(e) => set({ sleep: { ...(form.sleep ?? { wake: "08:00", bedtime: "23:30" }), bedtime: e.target.value } })} />
+              </Field>
+              <Field label="Genel uyanma saati">
+                <input type="time" className="input py-1.5" value={form.sleep?.wake ?? "08:00"} onChange={(e) => set({ sleep: { ...(form.sleep ?? { wake: "08:00", bedtime: "23:30" }), wake: e.target.value } })} />
+              </Field>
+              <Field label="İşe yol (dk)">
+                <Num value={form.travelWorkMin ?? 0} min={0} max={180} onChange={(v) => set({ travelWorkMin: v })} />
+              </Field>
+              <Field label="Okula yol (dk)">
+                <Num value={form.travelSchoolMin ?? 0} min={0} max={180} onChange={(v) => set({ travelSchoolMin: v })} />
+              </Field>
+              <Field label="Uzun mola (dk)">
+                <Num value={form.longBreakMin ?? 15} min={5} max={60} onChange={(v) => set({ longBreakMin: v })} />
+              </Field>
+            </div>
+            <p className="muted text-xs">
+              Uyku saati son 4 haftanın aynı gün kayıtlarından öğrenilir; yeterli kayıt yoksa buradaki saatler kullanılır. Yatmadan 30 dk önce planlama durur.
+            </p>
             <label className="flex items-center gap-2 text-sm font-medium">
               <input
                 type="checkbox"
@@ -467,6 +492,55 @@ export default function SettingsPage() {
                 </div>
               </div>
             )}
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Tek seferlik vardiyalar</p>
+              {(form.shifts ?? []).map((v, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="date"
+                    className="input w-40 py-1.5"
+                    value={v.date}
+                    onChange={(e) => {
+                      const next = [...(form.shifts ?? [])];
+                      next[i] = { ...next[i], date: e.target.value };
+                      set({ shifts: next });
+                    }}
+                  />
+                  <input
+                    type="time"
+                    className="input w-28 py-1.5"
+                    value={v.start}
+                    onChange={(e) => {
+                      const next = [...(form.shifts ?? [])];
+                      next[i] = { ...next[i], start: e.target.value };
+                      set({ shifts: next });
+                    }}
+                  />
+                  <span className="muted">–</span>
+                  <input
+                    type="time"
+                    className="input w-28 py-1.5"
+                    value={v.end}
+                    onChange={(e) => {
+                      const next = [...(form.shifts ?? [])];
+                      next[i] = { ...next[i], end: e.target.value };
+                      set({ shifts: next });
+                    }}
+                  />
+                  <button type="button" className="btn-danger px-3 py-1 text-xs" onClick={() => set({ shifts: (form.shifts ?? []).filter((_, j) => j !== i) })}>
+                    Sil
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="btn-ghost text-xs"
+                onClick={() => set({ shifts: [...(form.shifts ?? []), { date: new Date().toISOString().slice(0, 10), start: "18:00", end: "22:00" }] })}
+              >
+                Vardiya ekle
+              </button>
+              <p className="muted text-xs">Google Takvim&apos;de adında &quot;İş&quot; veya &quot;Vardiya&quot; geçen etkinlikler de vardiya sayılır.</p>
+            </div>
           </section>
 
           {/* Takvim */}

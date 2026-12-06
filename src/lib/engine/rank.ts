@@ -10,6 +10,10 @@ export type RankTask = {
   postponed?: number;
   /** Projenin haftalık hedefinden eksik kalan oran (0 = hedefte, 1 = hiç yapılmadı) */
   projectGap?: number;
+  /** Günün en önemli 3 işi */
+  top?: boolean;
+  /** Bugüne ayrılmış iş */
+  plannedToday?: boolean;
 };
 
 export type RankContext = {
@@ -46,6 +50,16 @@ export function scoreTask<T extends RankTask>(task: T, ctx: RankContext = {}): R
   const { hour, dayMs } = localParts(now, tzOffsetMin);
   const reasons: string[] = [];
   let score = 0;
+
+  // günün en önemli işleri ve bugüne ayrılanlar
+  if (task.top) {
+    score += 30;
+    reasons.push("Günün en önemli 3 işinden");
+  }
+  if (task.plannedToday) {
+    score += 18;
+    reasons.push("Bugüne ayrılmış");
+  }
 
   // öncelik
   const p = task.priority ?? null;

@@ -40,6 +40,11 @@ export type WindowInput = {
   dayStates?: Map<string, DayState>;
   /** Güne başla'dan sonra varsayılan uyanıklık süresi (saat) */
   wakeHours?: number;
+  /**
+   * Günün uyku sınırları (YYYY-MM-DD → uyanma ve yatmadan önceki son an). Verilirse pencere
+   * uyanmadan önce başlamaz ve yatmadan 30 dk önce biter; uyku penceresine iş konmaz.
+   */
+  sleep?: (date: string) => { wakeMs: number; hardStopMs: number } | null;
 };
 
 /**
@@ -71,6 +76,11 @@ export function planningWindows(inp: WindowInput): Slot[] {
       if (end <= start) end = atTime(plusDays(day, 1), w.end);
     }
     start = Math.max(start, prevEnd, inp.fromMs);
+    const sl = inp.sleep?.(dateKey(day));
+    if (sl) {
+      start = Math.max(start, sl.wakeMs);
+      end = Math.min(end, sl.hardStopMs);
+    }
     if (end - start < STEP) continue;
     out.push({ start, end });
     prevEnd = end;

@@ -58,6 +58,8 @@ export type Task = {
   top_date: string | null;
   /** Doluysa iş bu uzunlukta parçalara bölünüp günlere dağıtılır (dk) */
   chunk_min: number | null;
+  /** 1 = uzun olsa da tek blok olarak planlanır */
+  no_split: number;
   /** Tercih edilen zaman dilimi */
   time_pref: TimePref | null;
   /** Zihinsel yük etiketi */

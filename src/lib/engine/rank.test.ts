@@ -72,6 +72,13 @@ test("eşit skorda girdi sırası korunur; boş liste boş döner", () => {
   assert.deepEqual(rankTasks([], ctx), []);
 });
 
+test("günün en önemli 3 işi ve bugüne ayrılan iş öne geçer", () => {
+  const r = rankTasks([{ id: "normal" }, { id: "top", top: true }, { id: "bugun", plannedToday: true }], ctx);
+  assert.deepEqual(r.map((x) => x.task.id), ["top", "bugun", "normal"]);
+  assert.ok(r[0].reasons.includes("Günün en önemli 3 işinden"));
+  assert.ok(r[1].reasons.includes("Bugüne ayrılmış"));
+});
+
 test("bozuk tarih ve eksik alanlar patlamaz", () => {
   const s = scoreTask({ due: "yarın", priority: 9, projectGap: 5, postponed: -2 }, ctx);
   assert.ok(Number.isFinite(s.score));

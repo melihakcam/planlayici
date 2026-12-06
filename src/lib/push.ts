@@ -5,7 +5,7 @@ import { addDays, all, FIRST_USER_ID, get, me, nowIso, parseYmd, run, runAs, try
 import { inQuiet, notifyAllowed } from "./engine/notify";
 import { getDayState } from "./gun";
 import { generateBrief, getBrief, type BriefKey } from "./ozet";
-import { autoReplan } from "./scheduler";
+import { selfHeal } from "./scheduler";
 import { getSettings } from "./settings";
 import { pruneUndo } from "./undo";
 import { autoTomorrow } from "./yarin";
@@ -271,21 +271,22 @@ async function tickUser(now: number) {
     }
   }
 
-  // 3b) Otomatik mod: kayan işler kendiliğinden yeniden planlanır, bildirimde tek dokunuşla geri alma bağlantısı olur
-  if (s.planMode === "otomatik" && allowStrict) {
+  // 3b) Kendini onarma: kayan işler ve takvim çakışmaları düzeltilir; küçük değişiklik her modda kendiliğinden,
+  // büyük değişiklik yalnızca otomatik modda yapılır. Her değişiklik tek dokunuşla geri alınabilir.
+  if (allowStrict) {
     try {
-      const r = await autoReplan(AUTO_GRACE);
+      const r = await selfHeal(AUTO_GRACE, s.planMode);
       if (r)
         out.push({
           strict: true,
           key: `replan:${r.undoId}`,
-          title: "Planın güncellendi",
+          title: r.small ? "Planın küçük bir kısmı güncellendi" : "Planın güncellendi",
           body: `${r.label} · geri al`,
           url: `/?geri=${r.undoId}`,
           tag: "replan",
         });
     } catch (e) {
-      console.error("[tick] otomatik yeniden plan", (e as Error).message);
+      console.error("[tick] kendini onarma", (e as Error).message);
     }
   }
 

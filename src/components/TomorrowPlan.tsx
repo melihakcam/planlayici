@@ -10,7 +10,7 @@ type Plan = {
   date: string;
   mode: "oneri" | "otomatik";
   planned: { taskId: string; title: string; start: string; end: string; part?: string }[];
-  unplanned: { taskId: string; title: string; minutesLeft: number }[];
+  unplanned: { taskId: string; title: string; minutesLeft: number; reason?: string; suggestedDate?: string }[];
   plannedMin: number;
   existing: { id: string; title: string; start: string; end: string }[];
   plannedAt: string | null;
@@ -108,7 +108,7 @@ export default function TomorrowPlan() {
 
       {step > 0 && p.unplanned.length > 0 && (
         <p className="rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-          Sığmayan: {p.unplanned.map((u) => `${u.title} (${fmtMinutes(u.minutesLeft)})`).join(", ")}. Küçültebilir, ertelemeyi seçebilir ya da bırakabilirsin.
+          Sığmayan: {p.unplanned.map((u) => `${u.title} (${u.reason ?? `${fmtMinutes(u.minutesLeft)} eksik zaman`}${u.suggestedDate ? `, öneri: ${u.suggestedDate}` : ""})`).join(", ")}. Küçültebilir, ertelemeyi seçebilir ya da bırakabilirsin.
         </p>
       )}
 

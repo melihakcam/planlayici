@@ -373,6 +373,7 @@ function TaskEditor({
           assignee: form.assignee || null,
           repeat: form.repeat || null,
           chunk_min: form.chunk_min || null,
+          no_split: form.no_split ? 1 : 0,
           time_pref: form.time_pref || null,
         },
       });
@@ -517,6 +518,10 @@ function TaskEditor({
                 </option>
               ))}
             </select>
+            <label className="mt-2 flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={Boolean(form.no_split)} onChange={(e) => set({ no_split: e.target.checked ? 1 : 0 })} />
+              Bölünmez: uzun olsa da tek blok kalsın
+            </label>
           </div>
           <div>
             <span className="label">Zaman tercihi</span>

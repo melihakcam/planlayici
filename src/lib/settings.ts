@@ -33,6 +33,15 @@ export type Settings = {
   examWeeks: { name: string; start: string; end: string; skipClasses: boolean }[];
   /** Sabit iş/mesai bloğu: bu günlerde bu saatler dolu sayılır (bitiş başlangıçtan önceyse ertesi güne sarkar) */
   jobBlock: { days: string; start: string; end: string } | null;
+  /** Belirli bir gündeki tek seferlik vardiyalar; Google'daki "İş"/"Vardiya" etkinlikleri de vardiya sayılır */
+  shifts: { date: string; start: string; end: string }[];
+  /** İşe ve okula gidiş-dönüş için ayrılacak yol süresi (dk) */
+  travelWorkMin: number;
+  travelSchoolMin: number;
+  /** 90 dk kesintisiz çalışmadan sonraki uzun mola (dk) */
+  longBreakMin: number;
+  /** Genel uyku saatleri; geçmiş yoksa uyku penceresi bunlara göre hesaplanır */
+  sleep: { bedtime: string; wake: string };
   /** "Güne başla"dan sonra planlanan uyanıklık süresi (saat) */
   wakeHours: number;
   /**
@@ -97,6 +106,11 @@ export const DEFAULT_SETTINGS: Settings = {
   semesterEnd: null,
   examWeeks: [],
   jobBlock: null,
+  shifts: [],
+  travelWorkMin: 0,
+  travelSchoolMin: 0,
+  longBreakMin: 15,
+  sleep: { bedtime: "23:30", wake: "08:00" },
   wakeHours: 16,
   planMode: "oneri",
   theme: DEFAULT_THEME,
@@ -124,8 +138,23 @@ const hmOr = (v: unknown, d: string) => (typeof v === "string" && HM.test(v) ? v
 const flag = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 const int = (v: unknown, d: number, max: number) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(0, Math.round(Number(v)))) : d);
 
-/** Bildirim ayarlarını varsayılanlarla birleştirir ve doğrular (eski kayıtlarda yeni alanlar yoktur). */
-export function normalizeNotify(raw: unknown): Settings["notify"] {
+export function normalizeSleep(raw: unknown): Settings["sleep"] {
+  const d = DEFAULT_SETTINGS.sleep;
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return { bedtime: hmOr(r.bedtime, d.bedtime), wake: hmOr(r.wake, d.wake) };
+}
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+export function normalizeShifts(raw: unknown): Settings["shifts"] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === "object")
+    .filter((x) => typeof x.date === "string" && DATE.test(x.date))
+    .map((x) => ({ date: String(x.date), start: hmOr(x.start, "09:00"), end: hmOr(x.end, "17:00") }))
+    .slice(0, 60);
+}
+
+/** Bildirim ayarlarını varsayılanlarla birleştirir ve doğrular (eski kayıtlarda yeni alanlar yoktur). */export function normalizeNotify(raw: unknown): Settings["notify"] {
   const d = DEFAULT_SETTINGS.notify;
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const q = r.quiet === null ? null : r.quiet && typeof r.quiet === "object" ? (r.quiet as Record<string, unknown>) : undefined;
@@ -165,6 +194,8 @@ export async function getSettings(): Promise<Settings> {
   // Saat dilimi sunucu ortamından gelir (APP_TIMEZONE); sunucu hesaplarıyla tutarlı kalmalı.
   out.timeZone = DEFAULT_SETTINGS.timeZone;
   out.notify = normalizeNotify(out.notify);
+  out.sleep = normalizeSleep(out.sleep);
+  out.shifts = normalizeShifts(out.shifts);
   if (out.planMode !== "otomatik") out.planMode = "oneri";
   if (!isThemeId(out.theme)) out.theme = DEFAULT_THEME;
   return out as Settings;
@@ -173,6 +204,8 @@ export async function getSettings(): Promise<Settings> {
 export async function saveSettings(patch: Partial<Settings>) {
   const clean: Partial<Settings> = { ...patch };
   if (clean.notify !== undefined) clean.notify = normalizeNotify(clean.notify);
+  if (clean.sleep !== undefined) clean.sleep = normalizeSleep(clean.sleep);
+  if (clean.shifts !== undefined) clean.shifts = normalizeShifts(clean.shifts);
   if (clean.planMode !== undefined && clean.planMode !== "otomatik" && clean.planMode !== "oneri") throw new Error("Geçersiz planlama modu");
   if (clean.theme !== undefined && !isThemeId(clean.theme)) throw new Error("Geçersiz tema");
   await batch(

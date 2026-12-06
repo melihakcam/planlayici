@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 17;
+const SCHEMA_VERSION = 18;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -146,6 +146,10 @@ CREATE TABLE IF NOT EXISTS journal (
 
 /** Gelecekteki şema değişiklikleri buraya sürüm sırasıyla eklenir. */
 const MIGRATIONS: Record<number, string> = {
+  // Uzun işler varsayılan olarak parçalanır; kullanıcı "bölünmez" derse tek blok kalır.
+  18: `
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS no_split INTEGER NOT NULL DEFAULT 0;
+  `,
   // faz5 için ayrıldı
   // Ayrılmış: hiçbir sürümde kullanılmadı (Faz 5 şeması 17 numarada)
   14: "SELECT 1",

@@ -81,8 +81,9 @@ export default function MorningPlan() {
     try {
       // En önemli 3: seçilenler arasında önerilerde en üstte olanlar
       const rank = [...sugg.map((s) => s.task.id), ...d.leftovers.map((t) => t.id)].filter((id) => picked.has(id));
-      const r = await api<{ planned: unknown[]; unplanned: unknown[] }>("/api/plan", { body: { taskIds: order, topIds: rank.slice(0, 3) } });
-      toast(`${r.planned.length} blok takvime yerleşti${r.unplanned.length ? `, ${r.unplanned.length} iş sığmadı` : ""}`, "success");
+      const r = await api<{ planned: unknown[]; unplanned: { title: string; reason: string }[] }>("/api/plan", { body: { taskIds: order, topIds: rank.slice(0, 3) } });
+      const why = r.unplanned.length ? ` · ${r.unplanned.slice(0, 2).map((u) => `${u.title}: ${u.reason}`).join("; ")}` : "";
+      toast(`${r.planned.length} blok takvime yerleşti${r.unplanned.length ? `, ${r.unplanned.length} iş sığmadı${why}` : ""}`, "success");
       setPicked(null);
       setStep(null);
       emitChanged();
