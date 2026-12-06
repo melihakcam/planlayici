@@ -13,8 +13,9 @@ Gezdiğin sayfayı, bir bağlantıyı ya da seçtiğin yazıyı (WhatsApp Web'de
 ## Kullanım
 
 - **Araç çubuğu düğmesi:** açık sayfayı gösterir; istersen not yaz. *Gelen kutusu* kaydeder, *Görev yap* doğrudan göreve çevirir. Sayfada tarih ya da son gün varsa öneri gösterilir.
-- **Sağ tık → "Planlayıcı'ya gönder":** sayfa, bağlantı ya da seçili yazı için çalışır. Gönderilince düğmede kısa süre ✓ görünür (hata olursa !).
-- WhatsApp Web'de bir mesajı seç, sağ tıkla ve gönder.
+- **Sağ tık → "Planlayıcı'ya ekle":** seçili yazıyı sayfa başlığı ve adresiyle gönderir. Gönderilince düğmede kısa süre ✓ görünür (hata olursa !).
+- **Alt+P:** açılır pencereyi açar.
+- WhatsApp Web'de bir mesajı seç, sağ tıkla ve ekle.
 
 Gönderilenler gelen kutusunda öneriyle birlikte durur; hiçbir şey kendiliğinden görev ya da etkinlik olmaz.
 
