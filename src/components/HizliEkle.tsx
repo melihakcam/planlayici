@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import EkleSayfasi, { type AnlasilanCipi, type Oturum } from "@/components/yeni/EkleSayfasi";
 import SesleYaz from "@/components/SesleYaz";
+import { capture } from "@/lib/capture";
 import { addDays, api, parseYmd, relDay, useApi, ymd } from "@/lib/client";
 import { geriyeDagit, oturumSureleri } from "@/lib/engine/geriye";
 import { anla } from "@/lib/hizli";
@@ -141,7 +142,7 @@ export default function HizliEkle({ acik, onKapat, etkinlik }: { acik: boolean; 
 
   const gelenKutusu = () =>
     calistir(async () => {
-      await api("/api/inbox", { body: { text: tamMetin } });
+      capture(tamMetin);
       bitir("Gelen kutusuna eklendi");
     });
 
