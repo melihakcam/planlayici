@@ -73,8 +73,9 @@ export async function getTwin() {
     return uykuSaat >= 2 && uykuSaat <= 14 ? [{ enerji, uykuSaat }] : [];
   });
   const sleepLine = uykuIliskisi(answers);
-  const lines = twinLines(profile);
-  return { profile, items: twinItems(profile, s.twin), lines: sleepLine ? [...lines, sleepLine] : lines };
+  const kayitGunu = new Set(recs.map((r) => new Date(r.start).toDateString())).size;
+  const lines = twinLines(profile, { uyku: sleep.length, kayit: kayitGunu, odak: focusDays });
+  return { profile, items: twinItems(profile, s.twin), lines: sleepLine ? [...lines, `${sleepLine} (${answers.length} güne göre)`] : lines };
 }
 
 /** Süre sapmaları (son 90 gün): alan ve proje başına, elle düzeltmeler dahil. */

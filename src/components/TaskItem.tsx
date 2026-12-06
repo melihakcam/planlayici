@@ -65,15 +65,18 @@ export default function TaskItem({
         aria-pressed={done}
       >
         <span ref={box} className="grid h-6 w-6 place-items-center transition duration-150 group-hover:scale-105">
-          <TaskCheck filled={checked} color={PRIORITY_COLOR[task.priority]} />
+          <TaskCheck filled={checked} color={checked ? "#0f766e" : "#6b7280"} />
         </span>
       </button>
       <div className="min-w-0 flex-1 py-2.5">
-        <p className={`flex items-center gap-1.5 text-sm font-medium ${checked ? "muted" : ""}`}>
+        <p className={`flex items-center gap-1.5 text-[15px] font-medium ${checked ? "muted" : ""}`}>
           {isTop && !done && <Star size={14} className="shrink-0 text-streak-600" fill="currentColor" aria-label="Günün en önemli işi" />}
           <StrikeText struck={checked}>{task.title}</StrikeText>
+          {task.priority < 4 && !done && (
+            <Flag size={14} className="ml-auto shrink-0" style={{ color: PRIORITY_COLOR[task.priority] }} fill="currentColor" aria-label={`Öncelik: ${PRIORITY_LABEL[task.priority]}`} />
+          )}
         </p>
-        <div className="muted mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        <div className="muted mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           {task.due && (
             <span className={overdue ? "font-semibold text-red-600 dark:text-red-400" : ""}>
               <CalendarClock size={12} className="mr-1 inline" aria-hidden />
@@ -95,12 +98,6 @@ export default function TaskItem({
             </span>
           ) : null}
           {task.repeat && <Repeat size={12} aria-label="Tekrarlayan" />}
-          {task.priority < 4 && (
-            <span style={{ color: PRIORITY_COLOR[task.priority] }} className="font-medium">
-              <Flag size={12} className="mr-0.5 inline" aria-hidden />
-              {PRIORITY_LABEL[task.priority]}
-            </span>
-          )}
           {subCount && subCount.total > 0 && (
             <span>
               {subCount.done}/{subCount.total} alt görev

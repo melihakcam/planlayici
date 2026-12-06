@@ -169,25 +169,45 @@ export function twinItems(profile: TwinProfile, overrides: TwinOverrides): TwinI
   return items.map((i) => ({ ...i, manual: i.key in overrides }));
 }
 
-/** Kardaki sade Türkçe özet. */
-export function twinLines(profile: TwinProfile): string[] {
+/** Her bilginin dayandığı gün sayısı */
+export type TwinGunler = { uyku: number; kayit: number; odak: number };
+/** Bundan az güne dayanan bilgi gösterilmez */
+export const TWIN_EN_AZ_GUN = 5;
+
+/** Kardaki sade Türkçe özet. Gün sayıları verilirse her satır "N güne göre" ile biter, yetersiz veriye dayananlar elenir. */
+export function twinLines(profile: TwinProfile, gunler?: TwinGunler): string[] {
   const lines: string[] = [];
+  const yeter = (n: number) => !gunler || n >= TWIN_EN_AZ_GUN;
+  const ek = (n: number) => (gunler ? ` (${n} güne göre)` : "");
   // Haftanın ortadaki saati; gece yarısından sonraki yatışlar günün sonuna sayılır.
-  const typical = (values: (string | null)[]) => {
+  const typicalMin = (values: (string | null)[]) => {
     const mins = values.map(parseHm).filter((m): m is number => m != null).map((m) => (m < 300 ? m + 1440 : m));
-    const m = median(mins);
-    return m == null ? null : hhmm(m);
+    return median(mins);
   };
-  const wake = typical(profile.sleep.map((s) => s.wake));
-  const bed = typical(profile.sleep.map((s) => s.bed));
-  if (wake) lines.push(`Genelde ${wake} civarında uyanıyorsun.`);
-  if (bed) lines.push(`Genelde ${bed} civarında yatıyorsun.`);
-  if (profile.best) lines.push(`En verimli saatlerin ${pad(profile.best.startHour)}:00–${pad(profile.best.endHour)}:00.`);
-  const slow = profile.estimates.find((e) => e.n >= 3 && e.ratio >= 1.15);
-  if (slow) lines.push(`${groupLabel(slow)} işleri tahminden %${Math.round((slow.ratio - 1) * 100)} uzun sürüyor.`);
-  if (profile.completion.rate != null) lines.push(`Son kayıtlarda tamamlama oranın ${pct(profile.completion.rate)}.`);
-  if (profile.avgFocusMin > 0) lines.push(`Günde ortalama ${profile.avgFocusMin} dk odaklanıyorsun.`);
-  if (profile.postponed.length) lines.push(`En çok ertelediğin: ${profile.postponed[0].label} işleri.`);
+  const wakeMin = typicalMin(profile.sleep.map((s) => s.wake));
+  const bedMin = typicalMin(profile.sleep.map((s) => s.bed));
+  if (yeter(gunler?.uyku ?? 0)) {
+    if (wakeMin != null) lines.push(`Genelde ${hhmm(wakeMin)} civarında uyanıyorsun.${ek(gunler?.uyku ?? 0)}`);
+    if (bedMin != null) lines.push(`Genelde ${hhmm(bedMin)} civarında yatıyorsun.${ek(gunler?.uyku ?? 0)}`);
+  }
+  if (profile.best && yeter(gunler?.kayit ?? 0)) {
+    // Uyku saatine düşen "verimli saat" anlamsızdır
+    const uykuda = (h: number) => {
+      if (bedMin == null || wakeMin == null) return false;
+      const m = h * 60;
+      const bas = bedMin % 1440;
+      const son = wakeMin % 1440;
+      return bas > son ? m >= bas || m < son : m >= bas && m < son;
+    };
+    if (!(gunler && (uykuda(profile.best.startHour) || uykuda(profile.best.endHour)))) {
+      lines.push(`En verimli saatlerin ${pad(profile.best.startHour)}:00–${pad(profile.best.endHour)}:00.${ek(gunler?.kayit ?? 0)}`);
+    }
+  }
+  const slow = profile.estimates.find((e) => e.n >= (gunler ? TWIN_EN_AZ_GUN : 3) && e.ratio >= 1.15);
+  if (slow) lines.push(`${groupLabel(slow)} işleri tahminden %${Math.round((slow.ratio - 1) * 100)} uzun sürüyor.${gunler ? ` (${slow.n} kayda göre)` : ""}`);
+  if (profile.completion.rate != null && yeter(gunler?.kayit ?? 0)) lines.push(`Son kayıtlarda tamamlama oranın ${pct(profile.completion.rate)}.${ek(gunler?.kayit ?? 0)}`);
+  if (profile.avgFocusMin > 0 && yeter(gunler?.odak ?? 0)) lines.push(`Günde ortalama ${profile.avgFocusMin} dk odaklanıyorsun.${ek(gunler?.odak ?? 0)}`);
+  if (profile.postponed.length) lines.push(`En çok ertelediğin: ${profile.postponed[0].label} işleri.${gunler ? ` (${profile.postponed[0].count} ertelemeye göre)` : ""}`);
   return lines;
 }
 

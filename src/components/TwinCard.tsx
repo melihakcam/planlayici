@@ -41,7 +41,7 @@ export default function TwinCard() {
       </button>
       {open && (
         <div className="space-y-4">
-          <p className="muted text-xs">Yazdığın değer öğrenilenin önüne geçer. Öğrenilene dönmek için yanındaki oka bas.</p>
+          <p className="muted text-sm">Yazdığın değer öğrenilenin önüne geçer. Öğrenilene dönmek için yanındaki oka bas.</p>
           {(["Uyku", "Verim", "Süre", "Erteleme"] as const).map((g) => (
             <div key={g} className="space-y-2">
               <h3 className="text-sm font-semibold">{g}</h3>
@@ -61,7 +61,7 @@ export default function TwinCard() {
                         if (v !== i.value && v !== "") save(i.key, i.kind === "number" ? Number(v) : v);
                       }}
                     />
-                    {i.suffix && <span className="muted text-xs">{i.suffix}</span>}
+                    {i.suffix && <span className="muted text-sm">{i.suffix}</span>}
                     {i.manual && (
                       <button type="button" className="btn-ghost h-9 w-9 p-0" onClick={() => save(i.key, null)} aria-label={`${i.label}: öğrenilen değere dön`}>
                         <RotateCcw size={14} />

@@ -110,10 +110,10 @@ export default function Onizleme() {
         onTakvimeEkle={() => setEkle(false)}
         slotMikrofon={<button type="button" className="ekle-kapat" aria-label="Sesle yaz">🎤</button>}
         anlasilan={[
-          { etiket: "Yarışma", tur: "tur" },
-          { etiket: "20 Ara", tur: "tarih" },
-          { etiket: "3 sa", tur: "sure" },
-          { etiket: "3 oturum", tur: "oturum" },
+          { id: "tur", etiket: "Yarışma", tur: "tur" },
+          { id: "tarih", etiket: "20 Ara", tur: "tarih" },
+          { id: "sure", etiket: "3 sa", tur: "sure" },
+          { id: "oturum", etiket: "3 oturum", tur: "oturum" },
         ]}
         vurgular={vurgular}
         oturumlar={veri.oturumlar}

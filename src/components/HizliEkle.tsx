@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import EkleSayfasi, { type AnlasilanCipi, type Oturum } from "@/components/yeni/EkleSayfasi";
 import SesleYaz from "@/components/SesleYaz";
 import { capture } from "@/lib/capture";
-import { addDays, api, parseYmd, relDay, useApi, ymd } from "@/lib/client";
+import { addDays, api, fmtMinutes, parseYmd, relDay, useApi, ymd } from "@/lib/client";
 import { geriyeDagit, oturumSureleri } from "@/lib/engine/geriye";
 import { anla } from "@/lib/hizli";
 import type { LinkInfo } from "@/lib/oneri";
@@ -13,9 +13,15 @@ import type { User } from "@/lib/users";
 import { emitChanged, toast } from "./toast";
 
 const TUR = { basvuru: "Başvuru", sinav: "Sınav", teslim: "Ödev teslimi" } as const;
+type Tur = "gorev" | "etkinlik" | "basvuru" | "sinav" | "teslim";
+const TUR_AD: Record<Tur, string> = { gorev: "Görev", etkinlik: "Etkinlik", basvuru: "Yarışma", sinav: "Sınav", teslim: "Ödev" };
+const TEKRAR_AD = { daily: "Her gün", weekly: "Her hafta", monthly: "Her ay" } as const;
+const SURELER = [15, 30, 45, 60, 90, 120, 180, 240];
+/** Ekle sayfasını saat, gün ve Ortak seçili açmak için */
+export type OnDoldur = { saat?: string; gun?: string; ortak?: boolean };
 const tr = (s: string) => s.toLocaleLowerCase("tr");
 
-export default function HizliEkle({ acik, onKapat, etkinlik }: { acik: boolean; onKapat: () => void; etkinlik?: boolean }) {
+export default function HizliEkle({ acik, onKapat, etkinlik, on }: { acik: boolean; onKapat: () => void; etkinlik?: boolean; on?: OnDoldur }) {
   const [metin, setMetin] = useState("");
   const [ara, setAra] = useState("");
   const [info, setInfo] = useState<LinkInfo | null>(null);
@@ -24,10 +30,37 @@ export default function HizliEkle({ acik, onKapat, etkinlik }: { acik: boolean; 
   const [ders, setDers] = useState("");
   const [mesgul, setMesgul] = useState(false);
   const dersler = useApi<{ id: string; name: string }[]>("/api/courses");
+  const listeler = useApi<Project[]>("/api/projects?fikirler=1");
+  const [secili, setSecili] = useState<string | null>(null);
+  const [turOv, setTurOv] = useState<Tur | null>(null);
+  const [tarihOv, setTarihOv] = useState<string | null | undefined>(undefined);
+  const [saatOv, setSaatOv] = useState<string | null | undefined>(undefined);
+  const [sureOv, setSureOv] = useState<number | null>(null);
+  const [oncelikOv, setOncelikOv] = useState<number | null | undefined>(undefined);
+  const [listeOv, setListeOv] = useState<string | null | undefined>(undefined);
+  const [tekrarOv, setTekrarOv] = useState<"daily" | "weekly" | "monthly" | null | undefined>(undefined);
+  const [ortak, setOrtak] = useState(false);
+
+  useEffect(() => {
+    if (!acik || !on) return;
+    if (on.saat) setSaatOv(on.saat);
+    if (on.gun) setTarihOv(on.gun);
+    if (on.ortak) setOrtak(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [acik]);
 
   const tamMetin = ara ? `${metin} ${ara}`.trim() : metin;
-  const a = useMemo(() => anla(tamMetin, info), [tamMetin, info]);
-  const sure = saat ? Math.max(5, Math.round(Number(saat) * 60)) : a.duration;
+  const a0 = useMemo(() => anla(tamMetin, info), [tamMetin, info]);
+  // Dokunarak düzeltilen değerler anlaşılanın önüne geçer
+  const tarih = tarihOv === undefined ? a0.date : tarihOv;
+  const zaman = saatOv === undefined ? a0.time : saatOv;
+  const oncelik = oncelikOv === undefined ? a0.priority : oncelikOv;
+  const proje = listeOv === undefined ? a0.project : listeOv;
+  const tekrar = tekrarOv === undefined ? a0.repeat : tekrarOv;
+  const tur: Tur = turOv ?? (a0.kind ?? (zaman && !a0.kind ? "etkinlik" : a0.hedef === "etkinlik" || etkinlik ? "etkinlik" : "gorev"));
+  const kind = tur === "basvuru" || tur === "sinav" || tur === "teslim" ? (tarih ? tur : null) : null;
+  const a = useMemo(() => ({ ...a0, date: tarih, time: zaman, priority: oncelik, project: proje, repeat: tekrar, kind, hedef: tur === "etkinlik" ? ("etkinlik" as const) : ("gorev" as const) }), [a0, tarih, zaman, oncelik, proje, tekrar, kind, tur]);
+  const sure = saat ? Math.max(5, Math.round(Number(saat) * 60)) : (sureOv ?? a0.duration);
 
   useEffect(() => {
     setInfo(null);
@@ -55,18 +88,61 @@ export default function HizliEkle({ acik, onKapat, etkinlik }: { acik: boolean; 
     }));
   }, [a.kind, a.date, sure, bolum]);
 
-  const cipler: AnlasilanCipi[] = tamMetin.trim()
+  const listeAdi = listeler.data?.find((p) => p.id === proje)?.name ?? proje;
+  const cipler: AnlasilanCipi[] = tamMetin.trim() || ortak || saatOv !== undefined || tarihOv !== undefined
     ? [
-        { tur: "tur", etiket: a.kind ? TUR[a.kind] : a.hedef === "etkinlik" || etkinlik ? "Etkinlik" : "Görev" },
-        ...(a.date ? [{ tur: "tarih" as const, etiket: `${a.kind ? "Son gün " : ""}${relDay(a.date)}${a.time ? ` ${a.time}` : ""}` }] : []),
-        ...(!a.date && a.time ? [{ tur: "tarih" as const, etiket: a.time }] : []),
-        { tur: "sure", etiket: `${sure} dk` },
-        ...(a.priority ? [{ tur: "diger" as const, etiket: `Öncelik ${a.priority}` }] : []),
-        ...(a.project ? [{ tur: "diger" as const, etiket: `#${a.project}` }] : []),
-        ...(a.assignee ? [{ tur: "kisi" as const, etiket: a.assignee }] : []),
-        ...(oturumlar.length ? [{ tur: "oturum" as const, etiket: `${oturumlar.length} oturum` }] : []),
+        { id: "tur", tur: "tur", etiket: TUR_AD[tur] },
+        a.date
+          ? { id: "tarih", tur: "tarih", etiket: `${a.kind ? "Son gün " : ""}${relDay(a.date)}` }
+          : { id: "tarih", tur: "tarih", etiket: "Tarih", bos: true },
+        a.time ? { id: "saat", tur: "saat", etiket: a.time } : { id: "saat", tur: "saat", etiket: "Saat", bos: true },
+        { id: "sure", tur: "sure", etiket: fmtMinutes(sure) },
+        a.priority && a.priority < 4 ? { id: "oncelik", tur: "oncelik", etiket: `Öncelik ${a.priority}` } : { id: "oncelik", tur: "oncelik", etiket: "Öncelik", bos: true },
+        a.project ? { id: "liste", tur: "liste", etiket: listeAdi ?? a.project } : { id: "liste", tur: "liste", etiket: "Liste", bos: true },
+        a.repeat ? { id: "tekrar", tur: "tekrar", etiket: TEKRAR_AD[a.repeat] } : { id: "tekrar", tur: "tekrar", etiket: "Tekrar", bos: true },
+        { id: "kisi", tur: "kisi" as const, etiket: ortak ? "Ortak" : (a.assignee ?? "Benim") },
+        ...(oturumlar.length ? [{ id: "oturum", tur: "oturum" as const, etiket: `${oturumlar.length} oturum` }] : []),
       ]
     : [];
+
+  const secenekler = (ortakDeger: number | string | null, hepsi: { d: number | string | null; ad: string }[], uygula: (d: never) => void) => (
+    <>
+      {hepsi.map((h) => (
+        <button key={String(h.d)} type="button" aria-pressed={ortakDeger === h.d} onClick={() => uygula(h.d as never)}>
+          {h.ad}
+        </button>
+      ))}
+    </>
+  );
+  const duzeltici =
+    secili === "tur" ? (
+      secenekler(tur, (Object.keys(TUR_AD) as Tur[]).map((k) => ({ d: k, ad: TUR_AD[k] })), (d: Tur) => setTurOv(d))
+    ) : secili === "tarih" ? (
+      <>
+        <input type="date" aria-label="Tarih" value={a.date ?? ""} onChange={(e) => setTarihOv(e.target.value || null)} />
+        <button type="button" onClick={() => setTarihOv(null)}>Tarihsiz</button>
+      </>
+    ) : secili === "saat" ? (
+      <>
+        <input type="time" aria-label="Saat" value={a.time ?? ""} onChange={(e) => setSaatOv(e.target.value || null)} />
+        <button type="button" onClick={() => setSaatOv(null)}>Saatsiz</button>
+      </>
+    ) : secili === "sure" ? (
+      secenekler(sure, SURELER.map((d) => ({ d, ad: fmtMinutes(d) })), (d: number) => { setSaat(""); setSureOv(d); })
+    ) : secili === "oncelik" ? (
+      secenekler(a.priority ?? 4, [{ d: 1, ad: "1 · Acil" }, { d: 2, ad: "2" }, { d: 3, ad: "3" }, { d: 4, ad: "Yok" }], (d: number) => setOncelikOv(d === 4 ? null : d))
+    ) : secili === "liste" ? (
+      <select aria-label="Liste" value={listeler.data?.find((p) => p.id === a.project)?.id ?? ""} onChange={(e) => setListeOv(e.target.value || null)}>
+        <option value="">Yok</option>
+        {(listeler.data ?? []).map((p) => (
+          <option key={p.id} value={p.id}>{p.name}</option>
+        ))}
+      </select>
+    ) : secili === "tekrar" ? (
+      secenekler(a.repeat ?? "", [{ d: "", ad: "Yok" }, { d: "daily", ad: "Her gün" }, { d: "weekly", ad: "Her hafta" }, { d: "monthly", ad: "Her ay" }], (d: string) => setTekrarOv(d === "" ? null : (d as "daily"))) 
+    ) : secili === "kisi" ? (
+      secenekler(ortak ? "ortak" : "benim", [{ d: "benim", ad: "Benim" }, { d: "ortak", ad: "Ortak" }], (d: string) => setOrtak(d === "ortak"))
+    ) : null;
 
   const bitir = (mesaj: string) => {
     toast(mesaj, "success");
@@ -75,6 +151,15 @@ export default function HizliEkle({ acik, onKapat, etkinlik }: { acik: boolean; 
     setBolum("");
     setSaat("");
     setDers("");
+    setSecili(null);
+    setTurOv(null);
+    setTarihOv(undefined);
+    setSaatOv(undefined);
+    setSureOv(null);
+    setOncelikOv(undefined);
+    setListeOv(undefined);
+    setTekrarOv(undefined);
+    setOrtak(false);
     emitChanged();
     onKapat();
   };
@@ -96,10 +181,12 @@ export default function HizliEkle({ acik, onKapat, etkinlik }: { acik: boolean; 
       if (a.project) {
         const list = await api<Project[]>("/api/projects");
         projectId =
+          list.find((x) => x.id === a.project)?.id ??
           list.find((x) => tr(x.name) === tr(a.project!))?.id ??
           (await api<Project>("/api/projects", { body: { name: a.project, color: "#6366f1" } })).id;
       }
-      let assignee: string | null = a.assignee === "ikimiz" ? "ikimiz" : null;
+      if (ortak && !projectId) projectId = (listeler.data ?? []).find((x) => x.shared)?.id ?? null;
+      let assignee: string | null = a.assignee === "ikimiz" || ortak ? "ikimiz" : null;
       if (a.assignee && !assignee) {
         const who = await api<{ users: User[] }>("/api/kullanicilar");
         assignee = who.users.find((u) => tr(u.display_name) === tr(a.assignee!) || tr(u.username) === tr(a.assignee!))?.id ?? null;
@@ -157,7 +244,10 @@ export default function HizliEkle({ acik, onKapat, etkinlik }: { acik: boolean; 
       }}
       onPlanla={() => gorevEkle(true)}
       onTakvimeEkle={takvimeEkle}
-      takvimOncelikli={etkinlik || a.hedef === "etkinlik"}
+      takvimOncelikli={a.hedef === "etkinlik"}
+      seciliCip={secili}
+      onCipSec={setSecili}
+      duzeltici={duzeltici}
       slotMikrofon={
         <SesleYaz
           onText={(t, final) => {

@@ -1,8 +1,8 @@
 "use client";
 
-import { CalendarX, Inbox, ListTodo, Plus, Sparkles, Sun, Trash2, CalendarRange, CheckCircle2, CircleDashed } from "lucide-react";
+import { CalendarX, ChevronDown, Inbox, ListTodo, Plus, Sparkles, Sun, Trash2, CalendarRange, CheckCircle2, CircleDashed } from "lucide-react";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Modal from "@/components/Modal";
 import OrtakBosZaman from "@/components/OrtakBosZaman";
 import QuickAdd from "@/components/QuickAdd";
@@ -116,10 +116,11 @@ export default function TasksPage() {
     }
   };
 
-  const plan = async (replan: boolean) => {
+  // Parça A'nın plan güncelleme uç noktası hazır olunca yalnızca bu adres değişir
+  const planla = async (body: Record<string, unknown> = { replan: true }) => {
     setPlanning(true);
     try {
-      const r = await api<{ planned: { late: boolean }[]; unplanned: unknown[] }>("/api/schedule", { body: { replan } });
+      const r = await api<{ planned: { late: boolean }[]; unplanned: unknown[] }>("/api/schedule", { body });
       const late = r.planned.filter((p) => p.late).length;
       toast(
         `${r.planned.length} görev takvime yerleştirildi` +
@@ -156,71 +157,37 @@ export default function TasksPage() {
   const title = activeProject?.name ?? FILTERS.find((f) => f.id === filter)?.label ?? "Görevler";
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6 md:flex-row">
-      <aside className="min-w-0 shrink-0 md:w-56">
-        <div className="mb-3 flex rounded-xl border border-theme p-0.5" role="group" aria-label="Kapsam">
-          {SCOPES.map((s) => (
-            <button
-              key={s.id}
-              onClick={() => setScope(s.id)}
-              aria-pressed={scope === s.id}
-              className={`min-h-10 flex-1 rounded-lg px-2 py-1.5 text-sm font-medium ${scope === s.id ? "bg-[var(--primary-soft)] text-brand-700 dark:text-brand-200" : "muted"}`}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-1 pb-1 md:flex-col md:flex-nowrap">
-          {FILTERS.map(({ id, label, icon: Icon }) => (
-            <FilterButton key={id} active={filter === id} onClick={() => setFilter(id)} count={counts(id)}>
-              <Icon size={16} /> {label}
-            </FilterButton>
-          ))}
-        </div>
-        <p className="label mt-5 hidden px-3 md:block">Listeler</p>
-        <div className="flex flex-wrap gap-1 pb-1 md:flex-col md:flex-nowrap">
-          {(projects.data ?? []).map((p) => (
-            <div key={p.id} className="group relative max-w-full">
-              <FilterButton active={filter === `p:${p.id}`} onClick={() => setFilter(`p:${p.id}`)} count={counts(`p:${p.id}`)}>
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: p.color }} /> {p.name}
-              </FilterButton>
-              <button
-                onClick={() => removeProject(p)}
-                className={`absolute right-9 top-2 hidden text-red-500 ${p.user_id === me ? "md:group-hover:block" : ""}`}
-                aria-label="Listeyi sil"
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
-        </div>
-        <div className="mt-2 flex gap-1">
-          <input
-            className="input py-1.5"
-            placeholder="Yeni liste"
-            value={newProject}
-            onChange={(e) => setNewProject(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && addProject()}
+    <div className="mx-auto max-w-3xl">
+      <section className="min-w-0 space-y-3">
+        <header className="flex flex-wrap items-center gap-2">
+          <ListeSecici
+            baslik={title}
+            filter={filter}
+            setFilter={setFilter}
+            counts={counts}
+            projects={projects.data ?? []}
+            me={me}
+            newProject={newProject}
+            setNewProject={setNewProject}
+            addProject={addProject}
+            removeProject={removeProject}
           />
-          <button className="btn-ghost px-2" onClick={addProject} aria-label="Liste ekle">
-            <Plus size={16} />
-          </button>
-        </div>
-      </aside>
-
-      <section className="min-w-0 flex-1 space-y-4">
-        <header className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-          <div className="flex gap-2">
-            <button className="btn-ghost" onClick={() => plan(true)} disabled={planning} title="Gelecekteki otomatik blokları silip yeniden dağıtır">
-              Yeniden planla
-            </button>
-            <button className="btn-primary" onClick={() => plan(false)} disabled={planning}>
-              <Sparkles size={16} /> {planning ? "Planlanıyor…" : "Akıllı planla"}
-            </button>
+          <div className="flex rounded-xl border border-theme p-0.5" role="group" aria-label="Kapsam">
+            {SCOPES.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => setScope(s.id)}
+                aria-pressed={scope === s.id}
+                className={`min-h-11 rounded-lg px-3 text-sm font-medium ${scope === s.id ? "bg-[var(--primary-soft)] text-brand-700 dark:text-brand-200" : "muted"}`}
+              >
+                {s.label}
+              </button>
+            ))}
           </div>
+          <button className="btn-primary ml-auto min-h-11" onClick={() => planla()} disabled={planning} title="Gelecekteki otomatik blokları silip yeniden dağıtır">
+            <Sparkles size={16} /> {planning ? "Güncelleniyor…" : "Planı güncelle"}
+          </button>
         </header>
-        {scope === "shared" && <OrtakBosZaman />}
         {filter !== "done" && (
           <div className="card">
             <QuickAdd
@@ -231,7 +198,7 @@ export default function TasksPage() {
                 projects.reload();
               }}
             />
-            <p className="muted mt-2 text-xs">
+            <p className="muted mt-2 hidden text-sm sm:block">
               İpucu: <b>yarın</b>, <b>cuma</b>, <b>15.10</b> · <b>45dk</b>, <b>1s</b> · <b>!1</b>–<b>!4</b> öncelik · <b>#liste</b> ·{" "}
               <b>her gün/hafta/ay</b>
             </p>
@@ -246,9 +213,18 @@ export default function TasksPage() {
         )}
         {groups.map((g) => (
           <div key={g.key} className="card">
-            <h3 className={`mb-1 px-2 text-sm font-semibold ${g.key === "Gecikmiş" ? "text-red-600" : ""}`}>
+            <h3 className={`mb-1 px-2 text-sm font-semibold ${g.key === "Gecikmiş" ? "text-red-700 dark:text-red-400" : ""}`}>
               {g.key} <span className="muted font-normal">· {g.items.length}</span>
             </h3>
+            {g.key === "Gecikmiş" && g.items.length > 3 && (
+              <button
+                className="btn-ghost mb-1 min-h-11 w-full justify-center text-sm"
+                disabled={planning}
+                onClick={() => planla({ taskIds: g.items.map((t) => t.id) })}
+              >
+                {g.items.length} gecikmiş · Hepsini yeniden yerleştir
+              </button>
+            )}
             <AnimatePresence initial={false}>
             {g.items.map((t) => {
               const s = subs(t.id);
@@ -268,6 +244,7 @@ export default function TasksPage() {
             </AnimatePresence>
           </div>
         ))}
+        {scope === "shared" && <OrtakBosZaman />}
       </section>
 
       <TaskEditor
@@ -283,27 +260,112 @@ export default function TasksPage() {
   );
 }
 
-function FilterButton({
-  active,
-  onClick,
-  count,
-  children,
+function ListeSecici({
+  baslik,
+  filter,
+  setFilter,
+  counts,
+  projects,
+  me,
+  newProject,
+  setNewProject,
+  addProject,
+  removeProject,
 }: {
-  active: boolean;
-  onClick: () => void;
-  count: number | null;
-  children: React.ReactNode;
+  baslik: string;
+  filter: Filter;
+  setFilter: (f: Filter) => void;
+  counts: (f: Filter) => number | null;
+  projects: Project[];
+  me?: string;
+  newProject: string;
+  setNewProject: (v: string) => void;
+  addProject: () => Promise<void>;
+  removeProject: (p: Project) => Promise<void>;
 }) {
-  return (
+  const [open, setOpen] = useState(false);
+  const kok = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const dis = (e: PointerEvent) => !kok.current?.contains(e.target as Node) && setOpen(false);
+    const tus = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", dis);
+    document.addEventListener("keydown", tus);
+    return () => {
+      document.removeEventListener("pointerdown", dis);
+      document.removeEventListener("keydown", tus);
+    };
+  }, [open]);
+  const sec = (f: Filter) => {
+    setFilter(f);
+    setOpen(false);
+  };
+  const secenek = (aktif: boolean, onClick: () => void, count: number | null, children: React.ReactNode) => (
     <button
       onClick={onClick}
-      className={`flex min-h-10 shrink-0 items-center md:w-full gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition ${
-        active ? "bg-brand-50 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-100" : "hover:bg-black/5 dark:hover:bg-white/5"
-      }`}
+      aria-current={aktif ? "true" : undefined}
+      className={`flex min-h-11 w-full items-center gap-2 whitespace-nowrap rounded-lg px-3 text-left text-sm ${aktif ? "bg-brand-50 font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-100" : "hover:bg-black/5 dark:hover:bg-white/5"}`}
     >
       {children}
-      {count != null && count > 0 && <span className="muted ml-auto pl-2 text-xs">{count}</span>}
+      {count != null && count > 0 && <span className="muted ml-auto pl-2 text-sm">{count}</span>}
     </button>
+  );
+  return (
+    <div ref={kok} className="relative min-w-0">
+      <button
+        className="flex min-h-11 max-w-full items-center gap-2 rounded-xl border border-theme px-3 text-lg font-bold tracking-tight"
+        aria-haspopup="true"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <span className="truncate">{baslik}</span>
+        <ChevronDown size={18} aria-hidden />
+      </button>
+      {open && (
+        <div className="card absolute left-0 top-full z-30 mt-1 max-h-[70dvh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto p-2 shadow-lg" role="menu">
+          {FILTERS.map(({ id, label, icon: Icon }) => (
+            <div key={id}>
+              {secenek(filter === id, () => sec(id), counts(id), (
+                <>
+                  <Icon size={16} aria-hidden /> {label}
+                </>
+              ))}
+            </div>
+          ))}
+          {projects.length > 0 && <p className="label mt-2 px-3">Listelerim</p>}
+          {projects.map((p) => (
+            <div key={p.id} className="flex items-center">
+              <div className="min-w-0 flex-1">
+                {secenek(filter === `p:${p.id}`, () => sec(`p:${p.id}`), counts(`p:${p.id}`), (
+                  <>
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
+                    <span className="truncate">{p.name}</span>
+                  </>
+                ))}
+              </div>
+              {p.user_id === me && (
+                <button onClick={() => removeProject(p)} className="grid h-11 w-11 shrink-0 place-items-center text-red-600" aria-label={`${p.name} listesini sil`}>
+                  <Trash2 size={16} />
+                </button>
+              )}
+            </div>
+          ))}
+          <div className="mt-2 flex gap-1 border-t border-theme pt-2">
+            <input
+              className="input min-h-11 py-1.5"
+              placeholder="Yeni liste"
+              aria-label="Yeni liste adı"
+              value={newProject}
+              onChange={(e) => setNewProject(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && addProject().then(() => setOpen(false))}
+            />
+            <button className="btn-ghost h-11 w-11 shrink-0 p-0" onClick={() => addProject().then(() => setOpen(false))} aria-label="Liste ekle">
+              <Plus size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
