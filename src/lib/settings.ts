@@ -1,4 +1,5 @@
 import { all, batch } from "./db";
+import { sehirKonumu, type Konum } from "./konum";
 import { DEFAULT_THEME, isThemeId, type ThemeId } from "./tema";
 
 export type Settings = {
@@ -38,6 +39,9 @@ export type Settings = {
   /** İşe ve okula gidiş-dönüş için ayrılacak yol süresi (dk) */
   travelWorkMin: number;
   travelSchoolMin: number;
+  /** Hava durumu için şehir; konumu kaydederken bulunur */
+  city: string;
+  cityPos: Konum | null;
   /** 90 dk kesintisiz çalışmadan sonraki uzun mola (dk) */
   longBreakMin: number;
   /** Genel uyku saatleri; geçmiş yoksa uyku penceresi bunlara göre hesaplanır */
@@ -53,6 +57,8 @@ export type Settings = {
   theme: ThemeId;
   /** Telefon bildirimleri */
   notify: {
+    /** Ders ya da vardiya için evden çıkış saati */
+    exit: boolean;
     /** Çalışma oturumu başlarken */
     sessions: boolean;
     /** Ders ve kurstan kaç dakika önce (0 = kapalı) */
@@ -109,12 +115,15 @@ export const DEFAULT_SETTINGS: Settings = {
   shifts: [],
   travelWorkMin: 0,
   travelSchoolMin: 0,
+  city: "",
+  cityPos: null,
   longBreakMin: 15,
   sleep: { bedtime: "23:30", wake: "08:00" },
   wakeHours: 16,
   planMode: "oneri",
   theme: DEFAULT_THEME,
   notify: {
+    exit: true,
     sessions: true,
     classesMin: 10,
     eventsMin: 10,
@@ -160,6 +169,7 @@ export function normalizeShifts(raw: unknown): Settings["shifts"] {
   const q = r.quiet === null ? null : r.quiet && typeof r.quiet === "object" ? (r.quiet as Record<string, unknown>) : undefined;
   const st = Array.isArray(r.statusTimes) ? r.statusTimes : [];
   return {
+    exit: flag(r.exit, d.exit),
     sessions: flag(r.sessions, d.sessions),
     classesMin: int(r.classesMin, d.classesMin, 120),
     eventsMin: int(r.eventsMin, d.eventsMin, 1440),
@@ -208,6 +218,13 @@ export async function saveSettings(patch: Partial<Settings>) {
   if (clean.shifts !== undefined) clean.shifts = normalizeShifts(clean.shifts);
   if (clean.planMode !== undefined && clean.planMode !== "otomatik" && clean.planMode !== "oneri") throw new Error("Geçersiz planlama modu");
   if (clean.theme !== undefined && !isThemeId(clean.theme)) throw new Error("Geçersiz tema");
+  // Konum istemciden alınmaz; şehir değiştiğinde (ya da henüz bulunamadıysa) yeniden aranır.
+  delete clean.cityPos;
+  if (clean.city !== undefined) {
+    clean.city = String(clean.city).trim().slice(0, 80);
+    const cur = await getSettings();
+    if (clean.city !== cur.city || (clean.city && !cur.cityPos)) clean.cityPos = await sehirKonumu(clean.city);
+  }
   await batch(
     Object.entries(clean)
       .filter(([k, v]) => k in DEFAULT_SETTINGS && v !== undefined)

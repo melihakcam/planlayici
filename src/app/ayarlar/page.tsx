@@ -48,6 +48,7 @@ type Settings = {
   shifts: { date: string; start: string; end: string }[];
   travelWorkMin: number;
   travelSchoolMin: number;
+  city: string;
   longBreakMin: number;
   sleep: { bedtime: string; wake: string };
   wakeHours: number;
@@ -452,6 +453,9 @@ export default function SettingsPage() {
                 <Num value={form.longBreakMin ?? 15} min={5} max={60} onChange={(v) => set({ longBreakMin: v })} />
               </Field>
             </div>
+            <Field label="Şehir (çıkış saatinde yağış uyarısı için)">
+              <input className="input" placeholder="ör. Ankara" value={form.city ?? ""} onChange={(e) => set({ city: e.target.value })} />
+            </Field>
             <p className="muted text-xs">
               Uyku saati son 4 haftanın aynı gün kayıtlarından öğrenilir; yeterli kayıt yoksa buradaki saatler kullanılır. Yatmadan 30 dk önce planlama durur.
             </p>

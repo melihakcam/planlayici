@@ -111,6 +111,10 @@ export default function PushCard({ notify, onChange }: { notify: Notify; onChang
 
       <div className="space-y-3">
         <label className="flex min-h-11 items-center justify-between gap-3">
+          <span className="text-sm">Çıkış saati (yol süresi tanımlı ders ve vardiyalar)</span>
+          <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.exit} onChange={(e) => set({ exit: e.target.checked })} />
+        </label>
+        <label className="flex min-h-11 items-center justify-between gap-3">
           <span className="text-sm">Çalışma oturumu başlarken</span>
           <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.sessions} onChange={(e) => set({ sessions: e.target.checked })} />
         </label>
