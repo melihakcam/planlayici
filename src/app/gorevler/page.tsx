@@ -4,6 +4,7 @@ import { CalendarX, Inbox, ListTodo, Plus, Sparkles, Sun, Trash2, CalendarRange,
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
 import Modal from "@/components/Modal";
+import OrtakBosZaman from "@/components/OrtakBosZaman";
 import QuickAdd from "@/components/QuickAdd";
 import TaskItem from "@/components/TaskItem";
 import { AnimatePresence, ListItem } from "@/components/motion";
@@ -219,7 +220,7 @@ export default function TasksPage() {
             </button>
           </div>
         </header>
-        {scope === "shared" && <SharedFreeTime />}
+        {scope === "shared" && <OrtakBosZaman />}
         {filter !== "done" && (
           <div className="card">
             <QuickAdd
@@ -278,30 +279,6 @@ export default function TasksPage() {
         onClose={() => setEditing(null)}
         onChanged={tasks.reload}
       />
-    </div>
-  );
-}
-
-/** "İkimizin ortak boş saatleri": önümüzdeki 3 gün */
-function SharedFreeTime() {
-  const free = useApi<{ users: UserInfo[]; slots: { start: string; end: string }[] }>("/api/ortak?days=3");
-  const slots = free.data?.slots ?? [];
-  const day = (iso: string) => new Date(iso).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" });
-  const hm = (iso: string) => new Date(iso).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
-  const byDay = new Map<string, { start: string; end: string }[]>();
-  for (const s of slots) byDay.set(day(s.start), [...(byDay.get(day(s.start)) ?? []), s]);
-  return (
-    <div className="card">
-      <h3 className="mb-1 text-sm font-semibold">İkimizin ortak boş saatleri · önümüzdeki 3 gün</h3>
-      {free.loading && <p className="muted text-sm">Hesaplanıyor…</p>}
-      {!free.loading && (free.data?.users.length ?? 0) < 2 && <p className="muted text-sm">İkinci hesap eklenince ortak boş saatler burada görünür.</p>}
-      {!free.loading && (free.data?.users.length ?? 0) >= 2 && slots.length === 0 && <p className="muted text-sm">Bu günlerde ikinizin de boş olduğu saat yok.</p>}
-      {[...byDay.entries()].map(([d, list]) => (
-        <p key={d} className="text-sm">
-          <span className="font-medium">{d}:</span>{" "}
-          {list.map((s) => `${hm(s.start)}–${hm(s.end)}`).join(" · ")}
-        </p>
-      ))}
     </div>
   );
 }

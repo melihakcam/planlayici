@@ -2,7 +2,10 @@ import webpush from "web-push";
 import { buildConnectorNotifications } from "./connectors/notify";
 import type { ImportBatch } from "./connectors/types";
 import { addDays, all, FIRST_USER_ID, get, me, nowIso, parseYmd, run, runAs, tryLock, ymd } from "./db";
+import { cikisMesaji } from "./engine/cikis";
 import { inQuiet, notifyAllowed } from "./engine/notify";
+import { listEvents } from "./events";
+import { sabitProgram } from "./program";
 import { getDayState } from "./gun";
 import { generateBrief, getBrief, type BriefKey } from "./ozet";
 import { weekRange } from "./projects";
@@ -200,6 +203,20 @@ async function tickUser(now: number) {
             tag: e.id,
           },
     );
+  }
+
+  // 1a) Çıkış saati: yol süresi olan ders ya da vardiya için evden çıkmadan hemen önce
+  if (n.exit) {
+    try {
+      const until = now + 6 * 60 * M;
+      const { exits } = await sabitProgram(s, now, until, await listEvents(now - 12 * 60 * M, until));
+      for (const c of exits) {
+        if (c.startMs <= now || !dueAt(c.leaveMs - 5 * M, now)) continue;
+        out.push({ strict: false, key: `cikis:${c.kind}:${c.startMs}`, ...cikisMesaji(c), url: "/programim", tag: `cikis-${c.startMs}` });
+      }
+    } catch (e) {
+      console.error("[tick] çıkış hatırlatıcısı", (e as Error).message);
+    }
   }
 
   // 1b) Otomatik planlanan görev bloğu bitti ve henüz yanıtlanmadı: tek dokunuşla Bitti / Yarım / Yapmadım

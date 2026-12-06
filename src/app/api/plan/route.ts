@@ -4,6 +4,8 @@ import { body, json, route } from "@/lib/http";
 import { dayBounds } from "@/lib/gun";
 import { listProjectStats } from "@/lib/projects";
 import { adjustEstimate } from "@/lib/engine";
+import { gunSiniri } from "@/lib/engine/sablon";
+import { templateDays } from "@/lib/sablonlar";
 import { getInsight, visibleMultiplier } from "@/lib/insight";
 import { autoPlan, findSlipped, freeSlots } from "@/lib/scheduler";
 import { suggestTasks } from "@/lib/suggest";
@@ -44,6 +46,7 @@ export const GET = route(async (req) => {
     listProjectStats(),
   ]);
   const dayState = bounds.state;
+  const max = gunSiniri((await templateDays(bounds.startMs, bounds.startMs)).get(today), settings.dailyMaxMinutes);
   const area = new Map(projects.map((p) => [p.id, p.area]));
   const todo = tasks.filter((t) => t.status === "todo" && !t.parent_id);
   // Dünden kalanlar: geçmişe ayrılmış ya da tarihi geçmiş ama yapılmamış işler
@@ -78,7 +81,7 @@ export const GET = route(async (req) => {
     taskBlocks: events.filter((e) => e.task_id),
     freeMinutes: Math.round(slots.reduce((a, s) => a + (s.end - s.start), 0) / 60_000),
     // Günlük sınır: bugüne zaten konmuş görev blokları + kalan kapasite
-    dailyMax: settings.dailyMaxMinutes,
+    dailyMax: max === null ? 0 : Math.max(1, max / 60_000),
     taskMinutesToday: Math.round(events.filter((e) => e.task_id && !e.all_day).reduce((a, e) => a + (e.end_ms - e.start_ms), 0) / 60_000),
     suggestions,
     today: todo.filter((t) => t.planned_date === today || t.top_date === today),

@@ -35,7 +35,7 @@ export function me(): string {
   return id;
 }
 
-const SCHEMA_VERSION = 18;
+const SCHEMA_VERSION = 20;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);
@@ -146,6 +146,23 @@ CREATE TABLE IF NOT EXISTS journal (
 
 /** Gelecekteki şema değişiklikleri buraya sürüm sırasıyla eklenir. */
 const MIGRATIONS: Record<number, string> = {
+  // Gün şablonları: kullanıcının kendi şablonları ve şablon uygulanmış günler
+  20: `
+    CREATE TABLE IF NOT EXISTS day_templates (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      content TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS day_template_days (
+      user_id TEXT NOT NULL,
+      date TEXT NOT NULL,
+      name TEXT NOT NULL,
+      content TEXT NOT NULL,
+      PRIMARY KEY (user_id, date)
+    );
+  `,
   // Uzun işler varsayılan olarak parçalanır; kullanıcı "bölünmez" derse tek blok kalır.
   18: `
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS no_split INTEGER NOT NULL DEFAULT 0;

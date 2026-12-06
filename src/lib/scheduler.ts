@@ -1,4 +1,4 @@
-import { addDays, all, get, nowIso, parseYmd, run, runAs, uid, ymd } from "./db";
+import { addDays, all, get, me, nowIso, parseYmd, run, runAs, uid, ymd } from "./db";
 import { createEvent, deleteEvent, listEvents } from "./events";
 import { analysisRecords } from "./analiz";
 import { estimateDeviation } from "./engine/analytics";
@@ -9,9 +9,13 @@ import { earliestStart, isWorkTitle, nextChunk, suggestDay } from "./engine/plac
 import { buildProposal, isSmallChange, overrunBlocks, type MissedBlock, type ReplanProposal } from "./engine/replan";
 import { emptySnapshot, replanLabel, snapshotChanged, type BlockSnap } from "./engine/undo";
 import { saveUndo } from "./undo";
-import { ceilStep, clipToHourWindows, dateKey, inHourWindows, MIN, planningWindows, skeletonBusy, STEP, subtractBusy, type Slot } from "./engine/window";
-import { estimateSleep, oneOffShifts, withTravel, type SleepPlan } from "./engine/daymodel";
-import { listCourses } from "./courses";
+import { ceilStep, clipToHourWindows, dateKey, inHourWindows, MIN, planningWindows, STEP, subtractBusy, type Slot } from "./engine/window";
+import { estimateSleep, type SleepPlan } from "./engine/daymodel";
+import { intersectSlots, ortakParca } from "./engine/ortak";
+import { derinSaatler, gunSiniri } from "./engine/sablon";
+import { sabitProgram } from "./program";
+import { conflictingBlocks, templateDays } from "./sablonlar";
+import { listUsers } from "./users";
 import { dayStatesBetween, subjectiveDate } from "./gun";
 import { getInsight } from "./insight";
 import { listProjectStats } from "./projects";
@@ -27,11 +31,12 @@ export type { Slot };
  * Pencere: "Güne başla" basılmışsa uyanma anından, değilse ayarlardaki çalışma saatlerinden.
  * Dolu sayılanlar: takvim etkinlikleri, dönem içindeki dersler, iş/mesai ve tek seferlik vardiyalar.
  * Uyku penceresine iş konmaz; iş ve okul bloklarının çevresine ayarlardaki yol süresi eklenir.
+ * Şablon uygulanmış günde sabit bloklar şablondan gelir; yağış beklenen çıkışa ek pay bırakılır.
  */
 export async function freeSlots(fromMs: number, days: number, ignore: string[] = []): Promise<Slot[]> {
   const s = await getSettings();
   const until = addDays(new Date(fromMs), Math.max(1, days) + 1).getTime();
-  const [states, courses] = await Promise.all([dayStatesBetween(fromMs, until), listCourses()]);
+  const states = await dayStatesBetween(fromMs, until);
   const samples = [...states.entries()].map(([date, st]) => ({ date, startMs: st.startMs, endMs: st.endMs }));
   const plans = new Map<string, SleepPlan>();
   const first = new Date(fromMs);
@@ -56,36 +61,9 @@ export async function freeSlots(fromMs: number, days: number, ignore: string[] =
     sleep: (date) => plans.get(date) ?? null,
   });
   if (!windows.length) return [];
-  const events = await listEvents(fromMs, until);
   // ignore: yeri yeniden belirlenecek bloklar dolu sayılmaz
-  const timed = events.filter((e) => !e.all_day && !ignore.includes(e.id));
-  const workEvents = timed.filter((e) => !e.task_id && !e.series_id?.startsWith("oturum:") && isWorkTitle(e.title));
-  const job = s.jobBlock
-    ? skeletonBusy({
-        fromMs,
-        toMs: until,
-        courses: [],
-        job: s.jobBlock,
-      })
-    : [];
-  const shifts = oneOffShifts(s.shifts, fromMs, until);
-  const school = skeletonBusy({
-    fromMs,
-    toMs: until,
-    courses,
-    semesterStart: s.semesterStart,
-    semesterEnd: s.semesterEnd,
-    skipRanges: (s.examWeeks ?? []).filter((x) => x.skipClasses && x.start && x.end).map((x) => ({ start: x.start, end: x.end })),
-  });
-  const work = [...job, ...shifts, ...workEvents.map((e) => ({ start: e.start_ms, end: e.end_ms }))];
-  const busy = [
-    ...timed.map((e) => ({ start: e.start_ms, end: e.end_ms })),
-    ...school,
-    ...job,
-    ...shifts,
-    ...withTravel(work, s.travelWorkMin),
-    ...withTravel(school, s.travelSchoolMin),
-  ];
+  const events = (await listEvents(fromMs, until)).filter((e) => !ignore.includes(e.id));
+  const { busy } = await sabitProgram(s, fromMs, until, events);
   return subtractBusy(windows, busy, s.bufferMin * MIN);
 }
 
@@ -94,19 +72,14 @@ export async function freeSlots(fromMs: number, days: number, ignore: string[] =
  */
 export const freeSlotsOf = (userId: string, fromMs: number, days: number) => runAs(userId, () => freeSlots(fromMs, days));
 
-/** İki aralık listesinin kesişimi (ikisi de sıralı, kendi içinde çakışmasız). */
-export function intersectSlots(a: Slot[], b: Slot[], minMs = STEP): Slot[] {
-  const out: Slot[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length && j < b.length) {
-    const start = Math.max(a[i].start, b[j].start);
-    const end = Math.min(a[i].end, b[j].end);
-    if (end - start >= minMs) out.push({ start, end });
-    if (a[i].end < b[j].end) i++;
-    else j++;
-  }
-  return out;
+export { intersectSlots };
+
+/** Diğer kullanıcının da boş olduğu aralıklar; tek hesap varsa boş. Yalnızca dolu/boş bilgisi kullanılır. */
+async function ortakBosluklar(mine: Slot[], fromMs: number, days: number): Promise<Slot[]> {
+  const others = (await listUsers()).filter((u) => u.id !== me());
+  let common = others.length ? mine : [];
+  for (const u of others) common = intersectSlots(common, await freeSlotsOf(u.id, fromMs, days));
+  return common;
 }
 
 /** Otomatik planlanan blokların açıklamasındaki iz; bitiş bildirimi yalnızca bunlar için gönderilir. */
@@ -282,13 +255,17 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
   const slots = await freeSlots(from, horizon, ignore);
   const result: PlanResult = { planned: [], unplanned: [] };
   const buffer = s.bufferMin * MIN;
-  const dailyMax = (s.dailyMaxMinutes || 0) * MIN;
 
   // Her güne halihazırda konmuş görev blokları (günlük sınır için)
   const load = new Map<string, number>();
   // Takvimdeki ve yeni konan görev blokları (mola kuralları için)
   const placedBlocks: Slot[] = [];
   const horizonEnd = addDays(new Date(from), horizon + 1).getTime();
+  const templates = await templateDays(from, horizonEnd);
+  // Ortak projelerdeki işler önce ikinizin de boş olduğu saatlere denenir.
+  const sharedProjects = new Set(projectStats.filter((p) => p.shared).map((p) => p.id));
+  const isShared = (t: Task) => Boolean(t.project_id && sharedProjects.has(t.project_id));
+  const common = tasks.some(isShared) ? await ortakBosluklar(slots, from, horizon) : [];
   for (const e of await listEvents(from - 864e5, horizonEnd)) {
     if (!e.task_id || e.all_day || ignore.includes(e.id)) continue;
     placedBlocks.push({ start: e.start_ms, end: e.end_ms });
@@ -322,7 +299,7 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
 
       // Kısıtları sırayla gevşet: (enerji, gün dağıtımı, zaman tercihi, son tarih). Günlük sınır her zaman korunur.
       // Derin işler önce verimli saatlere, hafif işler verimli saatlerin dışındaki boşluklara denenir.
-      type Pass = { spread: boolean; pref: boolean; beforeDue: boolean; eng: "best" | "avoid" | null };
+      type Pass = { spread: boolean; pref: boolean; beforeDue: boolean; eng: "best" | "avoid" | null; ortak?: boolean };
       const base: Pass[] = [
         { spread: true, pref: true, beforeDue: true, eng: null },
         { spread: false, pref: true, beforeDue: true, eng: null },
@@ -330,25 +307,36 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
         { spread: false, pref: false, beforeDue: false, eng: null },
       ];
       const eng = t.energy === "derin" ? "best" : t.energy === "hafif" ? "avoid" : null;
-      const passes: Pass[] = eng ? [{ ...base[0], eng }, { ...base[1], eng }, ...base] : base;
-      let found: { idx: number; win: Slot; late: boolean; eng: "best" | "avoid" | null } | null = null;
+      const own: Pass[] = eng ? [{ ...base[0], eng }, { ...base[1], eng }, ...base] : base;
+      const passes: Pass[] =
+        common.length && isShared(t) ? [...own.filter((p) => p.beforeDue).map((p) => ({ ...p, ortak: true })), ...own] : own;
+      let found: { idx: number; win: Slot; late: boolean; eng: "best" | "avoid" | null; ortak?: boolean } | null = null;
       for (const p of passes) {
         for (let i = 0; i < slots.length; i++) {
           let win = clip(slots[i], p.pref ? t.time_pref : null);
+          if (p.ortak) {
+            const c = ortakParca(win, common, len);
+            if (!c) continue;
+            win = c;
+          }
+          const deep = derinSaatler(templates.get(ymd(new Date(win.start))), best);
           if (p.eng === "best") {
-            const c = clipToHourWindows(win, best, len);
+            const c = clipToHourWindows(win, deep, len);
             if (!c) continue;
             win = c;
           }
           const at = earliestStart(win, len, placedBlocks, buffer, s.longBreakMin * MIN);
           if (at == null) continue;
           win = { start: at, end: win.end };
-          if (p.eng === "avoid" && inHourWindows(win.start, best)) continue;
+          // Mola kaydırması ortak aralığın dışına taşırmasın
+          if (p.ortak && !ortakParca(win, common, len)) continue;
+          if (p.eng === "avoid" && inHourWindows(win.start, deep)) continue;
           const k = ymd(new Date(win.start));
           if (p.spread && split && usedDays.has(k)) continue;
           if (p.beforeDue && win.start + len > deadline) continue;
-          if (dailyMax && (load.get(k) ?? 0) + len > dailyMax) continue;
-          found = { idx: i, win, late: win.start + len > deadline, eng: p.eng };
+          const max = gunSiniri(templates.get(k), s.dailyMaxMinutes);
+          if (max !== null && (load.get(k) ?? 0) + len > max) continue;
+          found = { idx: i, win, late: win.start + len > deadline, eng: p.eng, ortak: p.ortak };
           break;
         }
         if (found) break;
@@ -361,6 +349,7 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
       part++;
       const partLabel = totalParts > 1 ? `${part}/${totalParts}` : undefined;
       const why = [...(reasons.get(t.id) ?? []).slice(0, 2)];
+      if (found.ortak) why.unshift("ikinizin de boş olduğu saat");
       if (found.eng === "best") why.push("verimli saatine kondu");
       else if (found.eng === "avoid") why.push("enerjinin düşük olduğu saate kondu");
       if (t.no_split && needMin(t) > 90) why.push("bölünmez işaretli");
@@ -418,6 +407,8 @@ export async function findSlipped(minAgeMs = 0, skipHeld = false): Promise<{ mis
   const now = Date.now();
   // minAgeMs: yalnızca bitişi bu kadar süre önce geçmiş bloklar (otomatik modda, kullanıcıya yanıt vermesi için süre tanır)
   const cutoff = now - minAgeMs;
+  // Gün şablonunun sabit bloklarıyla çakışanlar da takvim çakışması gibi yeniden planlanır
+  const clash = await conflictingBlocks(await templateDays(now, addDays(new Date(now), 60).getTime()));
   const rows = await all<SlipRow>(
     `SELECT e.id AS event_id, t.id AS task_id, t.title, e.start_ms, e.end_ms, o.outcome,
        COALESCE((SELECT u.duration_min FROM task_user u WHERE u.task_id = t.id AND u.user_id = @me), t.duration_min) AS duration_min, COALESCE(p.area, 'genel') AS cat,
@@ -430,11 +421,12 @@ export async function findSlipped(minAgeMs = 0, skipHeld = false): Promise<{ mis
          (e.end_ms < ? AND e.end_ms > ?)
          OR EXISTS (SELECT 1 FROM events x WHERE x.user_id = e.user_id AND x.deleted = 0 AND x.auto_plan = 0
                     AND x.all_day = 0 AND x.start_ms < e.end_ms AND x.end_ms > e.start_ms)
+         ${clash.length ? `OR e.id IN (${clash.map(() => "?").join(",")})` : ""}
        )
        AND (o.outcome IS NULL OR o.outcome IN ('skipped', 'partial'))
        AND (? = 0 OR NOT EXISTS (SELECT 1 FROM plan_hold h WHERE h.event_id = e.id AND h.user_id = @me))
      ORDER BY e.start_ms`,
-    [now, cutoff, now - 7 * 864e5, skipHeld ? 1 : 0],
+    [now, cutoff, now - 7 * 864e5, ...clash, skipHeld ? 1 : 0],
   );
   const known = new Set(rows.map((r) => r.event_id));
   for (const r of await overrun(now, skipHeld)) if (!known.has(r.event_id)) rows.push(r);
