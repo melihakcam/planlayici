@@ -9,7 +9,7 @@ export type OutcomeKey = "done" | "partial" | "skipped";
 const LABEL: Record<OutcomeKey, string> = { done: "Bitti", partial: "Yarım kaldı", skipped: "Yapmadım" };
 
 /** Biten bir görev bloğu için tek dokunuşlu sonuç: Bitti / Yarım / Yapmadım. Yarım'da kalan dakika sorulur (varsayılan yarısı). */
-export default function BlockOutcome({ eventId, blockMin, outcome }: { eventId: string; blockMin: number; outcome?: OutcomeKey }) {
+export default function BlockOutcome({ eventId, blockMin, outcome, oturum }: { eventId: string; blockMin: number; outcome?: OutcomeKey; oturum?: boolean }) {
   const [asking, setAsking] = useState(false);
   const [rest, setRest] = useState(Math.max(5, Math.round(blockMin / 2 / 5) * 5));
   const [busy, setBusy] = useState(false);
@@ -22,7 +22,8 @@ export default function BlockOutcome({ eventId, blockMin, outcome }: { eventId: 
     setBusy(true);
     try {
       await api("/api/blok", { body: { eventId, outcome: o, remainingMin } });
-      toast(o === "done" ? "Güzel, kaydedildi" : o === "partial" ? "Kalan kısım göreve geri eklendi" : "Tamam, bu iş sonra yeniden planlanır", "success");
+      if (oturum) toast(o === "done" ? "Güzel, kaydedildi" : "Tamam, açık kalan süre haftanın kalanına dağıtılabilir", "success");
+      else toast(o === "done" ? "Güzel, kaydedildi" : o === "partial" ? "Kalan kısım göreve geri eklendi" : "Tamam, bu iş sonra yeniden planlanır", "success");
       emitChanged();
     } catch (e) {
       toast((e as Error).message, "error");

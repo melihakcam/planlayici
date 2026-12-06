@@ -254,9 +254,10 @@ async function tickUser(now: number) {
   }
 
   // 1b) Otomatik planlanan görev bloğu bitti ve henüz yanıtlanmadı: tek dokunuşla Bitti / Yarım / Yapmadım
+  // Hedef oturumları da aynı yanıtı ister; yanıtlanmayan oturum haftalık hedefte açık sayılır.
   const ended = !n.blockEnd ? [] : await all<{ id: string; title: string; end_ms: number }>(
-    `SELECT e.id, e.title, e.end_ms FROM events e JOIN tasks t ON t.id = e.task_id
-     WHERE e.user_id = @me AND e.deleted = 0 AND t.status = 'todo' AND e.auto_plan = 1
+    `SELECT e.id, e.title, e.end_ms FROM events e LEFT JOIN tasks t ON t.id = e.task_id
+     WHERE e.user_id = @me AND e.deleted = 0 AND ((t.status = 'todo' AND e.auto_plan = 1) OR (e.task_id IS NULL AND e.series_id LIKE 'oturum:%'))
        AND e.end_ms <= ? AND e.end_ms > ?
        AND NOT EXISTS (SELECT 1 FROM block_outcomes o WHERE o.event_id = e.id AND o.user_id = @me)`,
     [now, now - LOOKBACK],

@@ -1,5 +1,6 @@
 import { all, get, nowIso, run, uid } from "./db";
 import { measuredActual, rawRemaining } from "./engine/calibration";
+import { oturumMu } from "./engine/oturum";
 import { getInsight } from "./insight";
 import { bumpPostponed, getTask, setMyEstimate, updateTask } from "./tasks";
 
@@ -31,10 +32,11 @@ export function listOutcomes(fromMs: number, toMs: number) {
  */
 export async function recordOutcome(eventId: string, outcome: Outcome, remainingMin?: number) {
   if (!OUTCOMES.includes(outcome)) throw new Error("Geçersiz sonuç");
-  const ev = await get<{ id: string; task_id: string | null; start_ms: number; end_ms: number }>(
-    "SELECT id, task_id, start_ms, end_ms FROM events WHERE id = ? AND user_id = @me AND deleted = 0",
+  const ev = await get<{ id: string; task_id: string | null; series_id: string | null; start_ms: number; end_ms: number }>(
+    "SELECT id, task_id, series_id, start_ms, end_ms FROM events WHERE id = ? AND user_id = @me AND deleted = 0",
     [eventId],
   );
+  if (ev && !ev.task_id && oturumMu(ev.series_id)) return recordSession(ev, outcome, remainingMin);
   if (!ev?.task_id) throw new Error("Görev bloğu bulunamadı");
   const task = await getTask(ev.task_id);
   if (!task) throw new Error("Görev bulunamadı");
@@ -84,4 +86,22 @@ export async function recordOutcome(eventId: string, outcome: Outcome, remaining
     await bumpPostponed(task.id);
   }
   return { already: false as const, outcome, actual, taskDone: outcome === "done" && task.duration_min - estimateShare < 5 };
+}
+
+/**
+ * Hedef oturumunun sonucu. Görevi yoktur: yapılan dakika actual_min'e yazılır; estimate_min 0 kaldığı için
+ * kayıt tahmin kalibrasyonuna girmez.
+ */
+async function recordSession(ev: { id: string; start_ms: number; end_ms: number }, outcome: Outcome, remainingMin?: number) {
+  const start = Number(ev.start_ms);
+  const blockMin = Math.max(5, Math.round((Number(ev.end_ms) - start) / M));
+  const rest = Math.min(blockMin, Math.max(5, Math.round(Number(remainingMin) || blockMin / 2)));
+  const actual = outcome === "done" ? blockMin : outcome === "partial" ? blockMin - rest : 0;
+  const r = await run(
+    `INSERT INTO block_outcomes (id, user_id, event_id, task_id, planned_min, actual_min, estimate_min, outcome, energy, start_ms, created_at)
+     VALUES (?, @me, ?, NULL, ?, ?, 0, ?, NULL, ?, ?) ON CONFLICT (user_id, event_id) DO NOTHING`,
+    [uid(), ev.id, blockMin, actual, outcome, start, nowIso()],
+  );
+  if (!r.changes) return { already: true as const };
+  return { already: false as const, outcome, actual, taskDone: false };
 }

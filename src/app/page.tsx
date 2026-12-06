@@ -1,27 +1,26 @@
 "use client";
 
-import { CalendarClock, Check, Flame, Star } from "lucide-react";
+import { Star } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import BlockOutcome, { type OutcomeKey } from "@/components/BlockOutcome";
-import BriefCard from "@/components/BriefCard";
-import CapacityCard from "@/components/CapacityCard";
-import CoachCard from "@/components/CoachCard";
 import GunSonu from "@/components/GunSonu";
 import EventModal, { type EventDraft } from "@/components/EventModal";
 import GuneBasla from "@/components/GuneBasla";
 import KaydirCard from "@/components/KaydirCard";
 import UndoCard from "@/components/UndoCard";
-import PostponedCard from "@/components/PostponedCard";
 import ReplanCard from "@/components/ReplanCard";
-import QuickAdd from "@/components/QuickAdd";
 import TaskItem from "@/components/TaskItem";
 import PlanKuyrugu, { type Bosluk, type Kuyruk } from "@/components/PlanKuyrugu";
+import RiskSecenekleri from "@/components/RiskSecenekleri";
+import { hedefYuzdesi } from "@/components/yeni/zaman";
 import Bento from "@/components/yeni/Bento";
 import GunHalkasi from "@/components/yeni/GunHalkasi";
 import RiskRozeti, { type RiskSeviyesi } from "@/components/yeni/RiskRozeti";
 import ZamanNehri, { type NehirOgesi } from "@/components/yeni/ZamanNehri";
 import type { BlokTuru } from "@/components/yeni/zaman";
+import { oturumMu } from "@/lib/engine/oturum";
 import { isWorkTitle } from "@/lib/engine/place";
 import type { CapacityResult } from "@/lib/engine/capacity";
 import type { SeriDurumu } from "@/lib/seri";
@@ -29,8 +28,11 @@ import { AnimatePresence, ListItem } from "@/components/motion";
 import { celebrateOncePerDay } from "@/lib/kutlama";
 import type { Progress } from "@/lib/progress";
 import { emitChanged, onChanged, toast } from "@/components/toast";
-import { addDays, api, fmtMinutes, fmtTime, relDay, useApi, ymd } from "@/lib/client";
+import { addDays, api, fmtMinutes, fmtTime, useApi, ymd } from "@/lib/client";
 import { eventColor, type EventRow, type Habit, type ProjectStats, type Task } from "@/lib/types";
+
+/** Katlanan bölüm ilk açılışta yüklenir. */
+const Ayrintilar = dynamic(() => import("@/components/Ayrintilar"), { loading: () => <div className="skeleton mt-4 h-40" aria-busy="true" /> });
 
 /**
  * Sayfa saate bağlı (selamlama, tarih): derleme anındaki çıktı tarayıcıdakiyle tutmayınca React kök etiketi yeniden
@@ -62,6 +64,7 @@ function TodayPage() {
   const outcomes = useApi<{ event_id: string; outcome: OutcomeKey }[]>(`/api/blok?from=${dayStart.getTime() - 6 * 3_600_000}&to=${addDays(dayStart, 1).getTime() + 6 * 3_600_000}`);
   const [modal, setModal] = useState<{ event?: EventRow | null; draft?: EventDraft | null } | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [detay, setDetay] = useState(false);
 
   const reloadAll = () => {
     events.reload();
@@ -149,10 +152,13 @@ function TodayPage() {
   };
   const risky = kuyruk.data?.unplanned.filter((u) => u.risk) ?? [];
   const level: RiskSeviyesi = risky.length ? "yetismez" : kapasite.data && kapasite.data.capacity.level !== "ok" ? "sikisik" : "rahat";
+  const riskTask = tasks.data?.find((t) => t.id === risky[0]?.taskId);
   const riskText = risky.length
     ? `${risky[0].title}: ${risky[0].reason}`
     : (kapasite.data?.capacity.messages[0] ?? `${fmtMinutes(freeMin)} boş zamanın var`);
-  const unanswered = timed.filter((e) => e.task_id && e.end_ms < now && !taskDone.has(e.task_id) && !outcomeOf.get(e.id));
+  const unanswered = timed.filter(
+    (e) => (e.task_id ? !taskDone.has(e.task_id) : oturumMu(e.series_id)) && e.end_ms < now && !outcomeOf.get(e.id),
+  );
   const hour = new Date(now).getHours();
   const selam = hour < 6 ? "İyi geceler" : hour < 12 ? "Günaydın" : hour < 18 ? "İyi günler" : "İyi akşamlar";
   const streak = Math.max(seri.data?.plan.current ?? 0, seri.data?.close.current ?? 0);
@@ -196,6 +202,7 @@ function TodayPage() {
 
       <div className="aurora seffaf space-y-3">
         <RiskRozeti seviye={level} metin={riskText} />
+        {riskTask && <RiskSecenekleri key={riskTask.id} task={riskTask} />}
         <GunHalkasi
           bloklar={blocks}
           simdi={new Date(now)}
@@ -205,8 +212,9 @@ function TodayPage() {
         <Bento
           ogeler={[
             { id: "odak", etiket: "Odak", deger: `${progress.data?.today.focusMinutes ?? 0} / ${progress.data?.today.focusGoal ?? 0} dk` },
+            { id: "hedef", etiket: "Günlük hedef", deger: hedefYuzdesi(progress.data?.today.score) },
             { id: "seri", etiket: "Seri", deger: `🔥 ${streak} gün` },
-            { id: "siradaki", etiket: next ? `Sıradaki · ${fmtTime(next.baslangic)}` : "Sıradaki", deger: next?.baslik ?? "Başka iş yok", genis: true },
+            { id: "siradaki", etiket: next ? `Sıradaki · ${fmtTime(next.baslangic)}` : "Sıradaki", deger: next?.baslik ?? "Başka iş yok" },
           ]}
         />
       </div>
@@ -236,7 +244,7 @@ function TodayPage() {
           {unanswered.slice(-3).map((e) => (
             <div key={e.id}>
               <p className="text-sm">{e.title}</p>
-              <BlockOutcome eventId={e.id} blockMin={Math.round((e.end_ms - e.start_ms) / 60_000)} outcome={outcomeOf.get(e.id)} />
+              <BlockOutcome eventId={e.id} blockMin={Math.round((e.end_ms - e.start_ms) / 60_000)} outcome={outcomeOf.get(e.id)} oturum={!e.task_id} />
             </div>
           ))}
         </section>
@@ -259,65 +267,20 @@ function TodayPage() {
       <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
       <GunSonu />
 
-      <details className="space-y-4">
+      <details onToggle={(e) => e.currentTarget.open && setDetay(true)}>
         <summary className="card flex min-h-11 cursor-pointer items-center font-semibold">Görevler, alışkanlıklar ve ayrıntılar</summary>
-        <BriefCard />
-        <CapacityCard offset={0} />
-        <CoachCard max={2} compact />
-        <PostponedCard />
-
-        <section className="card">
-          <h2 className="mb-3 font-semibold">Bugünkü görevler</h2>
-          <QuickAdd projects={projects.data ?? []} defaults={{ due: today }} onAdded={tasks.reload} placeholder="Bugün için görev ekle…" />
-          <div className="mt-3 space-y-0.5">
-            {todayTasks.length === 0 && <p className="muted py-4 text-center text-sm">Bugün için görev yok.</p>}
-            <AnimatePresence initial={false}>
-              {todayTasks.map((t) => (
-                <ListItem key={t.id}>
-                  <TaskItem task={t} project={projects.data?.find((p) => p.id === t.project_id)} onToggle={() => toggleTask(t)} />
-                </ListItem>
-              ))}
-            </AnimatePresence>
-          </div>
-        </section>
-
-        <section className="card">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">Alışkanlıklar</h2>
-            <Link href="/aliskanliklar" className="text-sm text-brand-600 hover:underline">
-              Yönet
-            </Link>
-          </div>
-          {todaysHabits.length === 0 && <p className="muted py-2 text-sm">Bugün için alışkanlık yok.</p>}
-          <div className="space-y-2">
-            {todaysHabits.map((h) => {
-              const c = h.logs[today] ?? 0;
-              const ok = c >= h.target;
-              return (
-                <button key={h.id} onClick={() => logHabit(h)} className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-theme p-2 text-left">
-                  <span className="text-xl">{h.icon}</span>
-                  <span className="flex-1 text-sm font-medium">{h.name}</span>
-                  {h.target > 1 && (
-                    <span className="muted text-xs">
-                      {c}/{h.target}
-                    </span>
-                  )}
-                  {h.streak > 0 && (
-                    <span className="flex items-center gap-0.5 text-xs font-semibold text-streak-600 dark:text-streak-500" aria-label={`${h.streak} günlük seri`}>
-                      <Flame size={13} fill="currentColor" />
-                      {h.streak}
-                    </span>
-                  )}
-                  <span className="grid h-7 w-7 place-items-center rounded-full border-2" style={{ borderColor: h.color, background: ok ? h.color : undefined }}>
-                    {ok && <Check size={14} className="text-white" strokeWidth={3} />}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        <Upcoming projects={projects.data ?? []} tasks={tasks.data ?? []} today={today} />
+        {detay && (
+          <Ayrintilar
+            today={today}
+            tasks={tasks.data ?? []}
+            todayTasks={todayTasks}
+            projects={projects.data ?? []}
+            habits={todaysHabits}
+            onTaskAdded={tasks.reload}
+            onToggle={toggleTask}
+            onHabit={logHabit}
+          />
+        )}
       </details>
 
       <EventModal open={!!modal} onClose={() => setModal(null)} event={modal?.event} draft={modal?.draft} onSaved={reloadAll} />
@@ -346,7 +309,7 @@ function TopThree({ tasks, today, onToggle }: { tasks: Task[]; today: string; on
       {top.length === 0 ? (
         <p className="muted text-sm">
           Henüz seçilmedi.{" "}
-          <Link href="/planla" className="font-semibold text-brand-600 hover:underline">
+          <Link href="/planla" className="inline-flex min-h-11 items-center font-semibold text-brand-600 hover:underline">
             Sabah planında seç
           </Link>
         </p>
@@ -364,37 +327,3 @@ function TopThree({ tasks, today, onToggle }: { tasks: Task[]; today: string; on
     </section>
   );
 }
-
-/** Yaklaşan proje teslimleri ve son tarihli işler */
-function Upcoming({ projects, tasks, today }: { projects: ProjectStats[]; tasks: Task[]; today: string }) {
-  const in14 = ymd(addDays(new Date(), 14));
-  const in7 = ymd(addDays(new Date(), 7));
-  const items = [
-    ...projects
-      .filter((p) => p.status === "active" && p.deadline && p.deadline >= today && p.deadline <= in14)
-      .map((p) => ({ key: `p${p.id}`, date: p.deadline!, title: p.name, kind: "Proje teslimi" })),
-    ...tasks
-      .filter((t) => t.status === "todo" && !t.parent_id && t.due && t.due > today && t.due <= in7)
-      .map((t) => ({ key: `t${t.id}`, date: t.due!, title: t.title, kind: "Son tarih" })),
-  ].sort((a, b) => a.date.localeCompare(b.date));
-  if (!items.length) return null;
-  return (
-    <section className="card">
-      <h2 className="mb-3 flex items-center gap-2 font-semibold">
-        <CalendarClock size={18} className="text-brand-600" /> Yaklaşan teslimler
-      </h2>
-      <ul className="space-y-2">
-        {items.slice(0, 8).map((i) => (
-          <li key={i.key} className="flex items-center justify-between gap-2 text-sm">
-            <span className="min-w-0 truncate">
-              {i.title}
-              <span className="muted ml-1 text-xs">· {i.kind}</span>
-            </span>
-            <span className="shrink-0 text-xs font-medium">{relDay(i.date)}</span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-

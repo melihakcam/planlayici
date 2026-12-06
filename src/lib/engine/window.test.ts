@@ -14,7 +14,7 @@ test("güne başla basılmamışsa ayarlardaki saatler kullanılır", () => {
 
 test("güne başla: pencere uyanma anından başlar ve uyanıklık süresi kadar sürer", () => {
   const states = new Map([[dateKey(new Date(2026, 2, 4)), { startMs: at(2026, 3, 4, 13, 30), endMs: null }]]);
-  const w = planningWindows({ fromMs: at(2026, 3, 4, 7), days: 1, fallback: work, dayStates: states, wakeHours: 16 });
+  const w = planningWindows({ fromMs: at(2026, 3, 4, 7), days: 1, fallback: () => null, dayStates: states, wakeHours: 16 });
   assert.deepEqual(w, [{ start: at(2026, 3, 4, 13, 30), end: at(2026, 3, 4, 13, 30) + 16 * H }]);
 });
 
@@ -26,7 +26,7 @@ test("planlanan bitiş verilmişse pencere onda biter", () => {
 
 test("ertesi gün penceresi önceki günün gece sarkmasıyla çakışmaz", () => {
   const states = new Map([[dateKey(new Date(2026, 2, 4)), { startMs: at(2026, 3, 4, 20), endMs: null }]]); // 20:00 + 16sa = 12:00 ertesi gün
-  const w = planningWindows({ fromMs: at(2026, 3, 4, 7), days: 2, fallback: work, dayStates: states });
+  const w = planningWindows({ fromMs: at(2026, 3, 4, 7), days: 2, fallback: (d) => (d === 3 ? null : work(d)), dayStates: states });
   assert.equal(w.length, 2);
   assert.equal(w[0].end, at(2026, 3, 5, 12));
   assert.equal(w[1].start, at(2026, 3, 5, 12));
@@ -91,7 +91,7 @@ test("gece yarısını geçen gün: dün 13:00'te başlayan gün, şimdi 01:00 �
 
 test("gece yarısını geçen gün: bitiş yoksa uyanıklık süresi kadar sürer ve şu ana kırpılır", () => {
   const states = new Map([[dateKey(new Date(2026, 2, 3)), { startMs: at(2026, 3, 3, 13), endMs: null }]]);
-  const w = planningWindows({ fromMs: at(2026, 3, 4, 1), days: 1, fallback: work, dayStates: states, wakeHours: 16 });
+  const w = planningWindows({ fromMs: at(2026, 3, 4, 1), days: 1, fallback: (d) => (d === 2 ? null : work(d)), dayStates: states, wakeHours: 16 });
   assert.deepEqual(w[0], { start: at(2026, 3, 4, 1), end: at(2026, 3, 4, 5) });
 });
 
@@ -104,4 +104,22 @@ test("dünün kaydı kapanmışsa (pencere şimdiden önce bitti) dünden pencer
 test("dün için kayıt yoksa dünün ayar saatlerine düşülmez", () => {
   const w = planningWindows({ fromMs: at(2026, 3, 4, 1), days: 1, fallback: () => ({ start: "20:00", end: "23:00" }) });
   assert.deepEqual(w, [{ start: at(2026, 3, 4, 20), end: at(2026, 3, 4, 23) }]);
+});
+
+test("başlatılan günde ayarlardaki bitiş saati üst sınırdır; yatış geç olsa da aşılmaz", () => {
+  const states = new Map([[dateKey(new Date(2026, 2, 4)), { startMs: at(2026, 3, 4, 13, 30), endMs: null }]]);
+  const sleep = () => ({ wakeMs: at(2026, 3, 4, 8), hardStopMs: at(2026, 3, 5, 1, 30) });
+  const [w] = planningWindows({ fromMs: at(2026, 3, 4, 7), days: 1, fallback: work, dayStates: states, sleep });
+  assert.deepEqual(w, { start: at(2026, 3, 4, 13, 30), end: at(2026, 3, 4, 18) });
+  // Uyanmadan önce açılmış gün kaydında da sınır korunur
+  const early = new Map([[dateKey(new Date(2026, 2, 4)), { startMs: at(2026, 3, 4, 6), endMs: null }]]);
+  const [e] = planningWindows({ fromMs: at(2026, 3, 4, 5), days: 1, fallback: work, dayStates: early, sleep });
+  assert.equal(e.end, at(2026, 3, 4, 18));
+});
+
+test("gece yarısını aşan ayar saatinde üst sınır ertesi güne uzanır; bitişten sonra başlanan güne iş konmaz", () => {
+  const states = new Map([[dateKey(new Date(2026, 2, 4)), { startMs: at(2026, 3, 4, 20), endMs: null }]]);
+  const [w] = planningWindows({ fromMs: at(2026, 3, 4, 19), days: 1, fallback: () => ({ start: "18:00", end: "02:00" }), dayStates: states });
+  assert.equal(w.end, at(2026, 3, 5, 2));
+  assert.deepEqual(planningWindows({ fromMs: at(2026, 3, 4, 19), days: 1, fallback: work, dayStates: states }), []);
 });

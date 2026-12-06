@@ -6,7 +6,7 @@ import { emitChanged, toast } from "./toast";
 
 export type Kuyruk = {
   planned: { taskId: string; title: string; start: string; end: string }[];
-  unplanned: { taskId: string; title: string; reason: string; risk?: boolean }[];
+  unplanned: { taskId: string; title: string; reason: string; risk?: boolean; minutesLeft: number }[];
   /** Haftalık hedefte açık kalan oturum sayısı */
   goals: number;
 };

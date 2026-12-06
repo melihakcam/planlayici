@@ -1,4 +1,6 @@
 import { addDays, all, batch, nowIso, parseYmd, uid, ymd } from "./db";
+import { energyBetween } from "./enerji";
+import { HEDEF_NOTU } from "./engine/oturum";
 import { distributeGoals, suggestDaySessions, GOAL_SESSION_MIN } from "./engine/goals";
 import { listEvents } from "./events";
 import { getInsight } from "./insight";
@@ -12,8 +14,6 @@ export const BREAK_MIN = 10;
 const PLAN_CAL = "local:plan";
 const M = 60_000;
 const DAY = 86_400_000;
-/** Haftalık hedeften kendiliğinden dağıtılan oturumların izi */
-const GOAL_NOTE = "hedef";
 
 export type Window = { start: string; end: string };
 export type PlanItem = { projectId: string; sessions: number };
@@ -199,16 +199,17 @@ export async function distributeWeek(opts: { dryRun?: boolean } = {}) {
   const old = await all<{ id: string; project_id: string; start_ms: number; end_ms: number }>(
     `SELECT id, substr(series_id, 8) AS project_id, start_ms, end_ms FROM events
      WHERE user_id = @me AND deleted = 0 AND series_id LIKE 'oturum:%' AND description = ? AND start_ms > ? AND start_ms < ?`,
-    [GOAL_NOTE, now, end.getTime()],
+    [HEDEF_NOTU, now, end.getTime()],
   );
   const ids = old.map((e) => e.id);
   const days = Math.max(1, Math.ceil((end.getTime() - now) / DAY));
-  const [stats, slots, events, insight, s] = await Promise.all([
+  const [stats, slots, events, insight, s, energy] = await Promise.all([
     listProjectStats(),
     freeSlots(now, days, ids),
     listEvents(now - DAY, end.getTime()),
     getInsight(),
     getSettings(),
+    energyBetween(now, end.getTime()),
   ]);
   const active = stats.filter((p) => p.status === "active" && p.weekly_hours > 0);
   const needs = active.map((p) => {
@@ -220,6 +221,7 @@ export async function distributeWeek(opts: { dryRun?: boolean } = {}) {
     needs,
     slots: slots.filter((x) => x.start < end.getTime()),
     best: insight.best,
+    energy,
     blocks: events
       .filter((e) => !e.all_day && !ids.includes(e.id) && (e.task_id || e.series_id?.startsWith("oturum:")))
       .map((e) => ({ start: e.start_ms, end: e.end_ms })),
@@ -246,7 +248,7 @@ export async function distributeWeek(opts: { dryRun?: boolean } = {}) {
       ...placed.map((x) => ({
         sql: `INSERT INTO events (user_id, id, calendar_id, title, description, start, "end", start_ms, end_ms, series_id, dirty, created_at, updated_at)
               VALUES (@me, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-        args: [uid(), PLAN_CAL, x.title, GOAL_NOTE, x.start, x.end, Date.parse(x.start), Date.parse(x.end), `oturum:${x.projectId}`, ts, ts],
+        args: [uid(), PLAN_CAL, x.title, HEDEF_NOTU, x.start, x.end, Date.parse(x.start), Date.parse(x.end), `oturum:${x.projectId}`, ts, ts],
       })),
     ]);
   }

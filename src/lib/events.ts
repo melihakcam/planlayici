@@ -1,5 +1,6 @@
 import { getCalendar, isLocalCalendar, isWritable, listCalendars, syncCalendarList } from "./calendars";
 import { addDays, all, batch, get, me, nowIso, parseYmd, run, runAs, uid, ymd, type Args } from "./db";
+import { elleTasimaNotu } from "./engine/oturum";
 import { getAccount, getAccountRow, gfetch, GoogleError, setAccountField } from "./google";
 import { getSettings } from "./settings";
 import type { EventRow } from "./types";
@@ -274,7 +275,8 @@ export async function updateEvent(id: string, input: EventInput): Promise<EventR
       id,
       calendar_id: calendarId,
       title: input.title !== undefined ? input.title.trim() || "(Başlıksız)" : cur.title,
-      description: input.description ?? cur.description,
+      // Elle taşınan hedef oturumu işaretlenir; yeniden dağıtım ona dokunmaz.
+      description: elleTasimaNotu(cur, t) ?? input.description ?? cur.description,
       location: input.location ?? cur.location,
       ...t,
       all_day: allDay ? 1 : 0,

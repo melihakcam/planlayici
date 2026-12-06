@@ -1,4 +1,5 @@
 import { addDays, all, batch, get, me, nowIso, run, uid } from "./db";
+import { oturumKatkisi } from "./engine/oturum";
 import { VISIBLE } from "./visibility";
 import { getSettings } from "./settings";
 import type { Area, Project, ProjectStats } from "./types";
@@ -24,13 +25,14 @@ export async function listProjectStats(ref = new Date()): Promise<ProjectStats[]
       `SELECT project_id, status, COUNT(*) AS n, MIN(due) AS next_due FROM tasks t
        WHERE project_id IS NOT NULL AND parent_id IS NULL AND ${VISIBLE} GROUP BY project_id, status`,
     ),
-    all<{ project_id: string; start_ms: number; end_ms: number }>(
-      `SELECT t.project_id, e.start_ms, e.end_ms FROM events e JOIN tasks t ON t.id = e.task_id
+    all<{ project_id: string; start_ms: number; end_ms: number; oturum: number; outcome: string | null; actual_min: number | null }>(
+      `SELECT t.project_id, e.start_ms, e.end_ms, 0 AS oturum, NULL::text AS outcome, NULL::int AS actual_min FROM events e JOIN tasks t ON t.id = e.task_id
        WHERE e.deleted = 0 AND e.user_id = @me AND t.project_id IS NOT NULL AND e.start_ms < ? AND e.end_ms > ?
          -- "Yapmadım" denen blok yapılmış sayılmaz; haftalık hedef açığı kalan günlere telafi edilsin.
          AND NOT EXISTS (SELECT 1 FROM block_outcomes o WHERE o.event_id = e.id AND o.user_id = @me AND o.outcome = 'skipped')
        UNION ALL
-       SELECT substr(e.series_id, 8) AS project_id, e.start_ms, e.end_ms FROM events e
+       SELECT substr(e.series_id, 8) AS project_id, e.start_ms, e.end_ms, 1 AS oturum, o.outcome, o.actual_min FROM events e
+         LEFT JOIN block_outcomes o ON o.event_id = e.id AND o.user_id = @me
        WHERE e.deleted = 0 AND e.user_id = @me AND e.series_id LIKE 'oturum:%' AND e.start_ms < ? AND e.end_ms > ?`,
       [end.getTime(), start.getTime(), end.getTime(), start.getTime()],
     ),
@@ -47,6 +49,17 @@ export async function listProjectStats(ref = new Date()): Promise<ProjectStats[]
     let blockDone = 0;
     let planned = 0;
     for (const b of blocks.filter((b) => b.project_id === p.id)) {
+      if (b.oturum) {
+        const k = oturumKatkisi(
+          { start: Number(b.start_ms), end: Number(b.end_ms), outcome: b.outcome, actualMin: b.actual_min },
+          now,
+          start.getTime(),
+          end.getTime(),
+        );
+        blockDone += k.done;
+        planned += k.planned;
+        continue;
+      }
       const s = Math.max(b.start_ms, start.getTime());
       const e = Math.min(b.end_ms, end.getTime());
       blockDone += Math.max(0, Math.min(e, now) - s);

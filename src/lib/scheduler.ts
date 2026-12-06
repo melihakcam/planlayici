@@ -5,7 +5,7 @@ import { estimateDeviation } from "./engine/analytics";
 import { adjustEstimate } from "./engine/calibration";
 import { formatMinutes } from "./engine/capacity";
 import { scoreTask } from "./engine/rank";
-import { earliestStart, isWorkTitle, nextChunk, suggestDay } from "./engine/place";
+import { earliestStart, isWorkTitle, nextChunk, sigmayanOneri } from "./engine/place";
 import { buildProposal, isSmallChange, overrunBlocks, type MissedBlock, type ReplanProposal } from "./engine/replan";
 import { emptySnapshot, replanLabel, snapshotChanged, type BlockSnap } from "./engine/undo";
 import { saveUndo } from "./undo";
@@ -133,6 +133,11 @@ async function createPlannedBlock(t: { id: string; title: string; notes: string;
   });
 }
 
+/** Görevin ana blok bağlantısını yazar: yalnızca kendi görevinde ya da ortak projedeki görevde. */
+export async function linkEvent(taskId: string, eventId: string) {
+  await run("UPDATE tasks SET event_id = ? WHERE id = ? AND (user_id = @me OR project_id IN (SELECT id FROM projects WHERE shared = 1))", [eventId, taskId]);
+}
+
 /**
  * Önerilen blokları takvime yazar (planlayıcının kendi bloğu olarak işaretlenir). Görev görünür, bitmemiş ve
  * kullanıcının planına girmiyorsa o blok atlanır. Dönen id'ler geri alma görüntüsü içindir.
@@ -153,7 +158,7 @@ export async function placeBlocks(creates: { taskId: string; start: number; end:
     planned.push({ taskId: t.id, title: t.title, start: new Date(c.start).toISOString(), end: new Date(c.end).toISOString(), late: false, part: c.part });
   }
   for (const [taskId, eventId] of first) {
-    await run("UPDATE tasks SET event_id = ? WHERE id = ? AND (user_id = @me OR project_id IN (SELECT id FROM projects WHERE shared = 1))", [eventId, taskId]);
+    await linkEvent(taskId, eventId);
   }
   return { ids, planned };
 }
@@ -322,7 +327,7 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
         result.planned.push({ taskId: t.id, title: t.title, start: new Date(o.start).toISOString(), end: new Date(o.end).toISOString(), late: false, part: label, reason });
       }
       slots = subtractBusy(slots, r.oturumlar, buffer);
-      if (first) await run("UPDATE tasks SET event_id = ? WHERE id = ?", [first, t.id]);
+      if (first) await linkEvent(t.id, first);
       if (r.eksikDk >= 5) result.unplanned.push({ taskId: t.id, title: t.title, minutesLeft: r.eksikDk, reason: "", risk: true });
       continue;
     }
@@ -429,7 +434,7 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
       });
     }
 
-    if (firstEventId && !dry) await run("UPDATE tasks SET event_id = ? WHERE id = ?", [firstEventId, t.id]);
+    if (firstEventId && !dry) await linkEvent(t.id, firstEventId);
     if (remaining >= 5 * MIN) {
       result.unplanned.push({ taskId: t.id, title: t.title, minutesLeft: Math.round(remaining / MIN), reason: "", risk: Boolean(t.due) });
     }
@@ -441,8 +446,17 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
     const later = await freeSlots(from, horizon + 7, ignore);
     const day = horizon > 1 ? "" : ymd(new Date(from)) === today ? "bugün " : "o gün ";
     for (const u of result.unplanned) {
-      u.reason = u.risk ? `son tarihe yetişmez: ${formatMinutes(u.minutesLeft)} eksik` : `${day}${formatMinutes(u.minutesLeft)} eksik zaman`;
-      u.suggestedDate = suggestDay(later, u.minutesLeft * MIN, addDays(after, horizon).getTime());
+      Object.assign(
+        u,
+        sigmayanOneri({
+          risk: Boolean(u.risk),
+          eksik: formatMinutes(u.minutesLeft),
+          onEk: day,
+          slots: later,
+          needMs: u.minutesLeft * MIN,
+          afterMs: addDays(after, horizon).getTime(),
+        }),
+      );
     }
   }
   return result;
@@ -678,7 +692,7 @@ export async function applyCatchUp(
     planned.push({ taskId: t.id, title: t.title, start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), late: false, part: c.part });
   }
   for (const [taskId, eventId] of first) {
-    await run("UPDATE tasks SET event_id = ? WHERE id = ? AND (user_id = @me OR project_id IN (SELECT id FROM projects WHERE shared = 1))", [eventId, taskId]);
+    await linkEvent(taskId, eventId);
   }
   if (!opts.undo) return { planned, moved: missed.length };
 

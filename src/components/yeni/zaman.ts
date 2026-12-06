@@ -143,3 +143,6 @@ export function haftaDagilimi(oturumlar: { gun: Date; baslangic: Date; bitis: Da
   }
   return { gunler, disarida };
 }
+
+/** Günlük hedefin yüzdesi (0–1 arası puandan); veri gelmeden "%0". */
+export const hedefYuzdesi = (score: number | null | undefined) => `%${Math.round(Math.min(1, Math.max(0, score ?? 0)) * 100)}`;

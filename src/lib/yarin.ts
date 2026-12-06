@@ -3,7 +3,7 @@ import { emptySnapshot, type UndoSnapshot } from "./engine/undo";
 import { ceilStep, MIN } from "./engine/window";
 import { shiftToWake, type ShiftMove } from "./engine/shift";
 import { formatMinutes } from "./engine/capacity";
-import { suggestDay } from "./engine/place";
+import { suggestDay, YETISMEZ_SECENEK } from "./engine/place";
 import { updateEvent } from "./events";
 import { dayBounds, getDayState } from "./gun";
 import { autoPlan, freeSlots, placeBlocks, type PlannedBlock } from "./scheduler";
@@ -153,8 +153,8 @@ export type ShiftProposal = {
 
 /** Bugünün (öznel gün) yanıtlanmamış, planlayıcının yerleştirdiği görev blokları. */
 async function todaysAutoBlocks(startMs: number, endMs: number) {
-  return all<{ id: string; title: string; start_ms: number; end_ms: number }>(
-    `SELECT e.id, e.title, e.start_ms, e.end_ms FROM events e JOIN tasks t ON t.id = e.task_id
+  return all<{ id: string; title: string; start_ms: number; end_ms: number; due: string | null }>(
+    `SELECT e.id, e.title, e.start_ms, e.end_ms, t.due FROM events e JOIN tasks t ON t.id = e.task_id
      WHERE e.user_id = @me AND e.deleted = 0 AND e.auto_plan = 1 AND t.status = 'todo' AND e.start_ms >= ? AND e.start_ms < ?
        AND NOT EXISTS (SELECT 1 FROM block_outcomes o WHERE o.event_id = e.id AND o.user_id = @me)
      ORDER BY e.start_ms`,
@@ -181,7 +181,11 @@ export async function shiftProposal(now = Date.now()): Promise<ShiftProposal> {
   const unfit = r.unfit.map((id) => {
     const x = blocks.find((v) => v.id === id)!;
     const len = Number(x.end_ms) - Number(x.start_ms);
-    return { id, title: x.title, reason: `bugün ${formatMinutes(Math.round(len / MIN))} eksik zaman`, suggestedDate: suggestDay(later, len, addDays(parseYmd(b.date), 1).getTime()) };
+    const eksik = formatMinutes(Math.round(len / MIN));
+    const day = suggestDay(later, len, addDays(parseYmd(b.date), 1).getTime());
+    // Son tarihten sonraki gün önerilmez
+    if (x.due && (!day || day > x.due)) return { id, title: x.title, reason: `son tarihe yetişmez: ${eksik} eksik · ${YETISMEZ_SECENEK}` };
+    return { id, title: x.title, reason: `bugün ${eksik} eksik zaman`, suggestedDate: day };
   });
   return { moves: r.moves.map((m) => ({ ...m, title: title.get(m.id) ?? "" })), unfit };
 }

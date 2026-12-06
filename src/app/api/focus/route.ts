@@ -1,4 +1,5 @@
-import { all, get, nowIso, run, uid } from "@/lib/db";
+import { all, get, run, uid } from "@/lib/db";
+import { zamanVeyaSimdi } from "@/lib/engine/zaman-girdi";
 import { body, json, route } from "@/lib/http";
 import { VISIBLE } from "@/lib/visibility";
 
@@ -28,7 +29,7 @@ export const POST = route(async (req) => {
   await run("INSERT INTO focus_sessions (id, user_id, task_id, started_at, minutes, abandoned) VALUES (?, @me, ?, ?, ?, ?)", [
     uid(),
     b.taskId || null,
-    b.startedAt || nowIso(),
+    zamanVeyaSimdi(b.startedAt),
     minutes,
     b.abandoned ? 1 : 0,
   ]);

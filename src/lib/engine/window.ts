@@ -49,8 +49,8 @@ export type WindowInput = {
 
 /**
  * Her gün için planlama penceresi. "Güne başla" basılmış günün penceresi o andan başlar
- * (bitiş: planlanan bitiş ya da başlangıç + uyanıklık süresi); basılmamış gün ayarlardaki
- * saatlere düşer. Pencereler sıralı ve çakışmasızdır (gece yarısını aşabilir).
+ * (bitiş: planlanan bitiş; verilmemişse başlangıç + uyanıklık süresi, ama o günün ayarlardaki
+ * bitiş saatini aşmaz); basılmamış gün ayarlardaki saatlere düşer. Pencereler sıralı ve çakışmasızdır (gece yarısını aşabilir).
  * Dünün hâlâ açık günü (ör. 13:00'te başlayıp 03:00'te biten, şimdi 01:00) de hesaba katılır: dünün kaydı
  * varsa penceresi şu ana kırpılarak eklenir; dün için ayardaki saatlere düşülmez.
  */
@@ -65,9 +65,14 @@ export function planningWindows(inp: WindowInput): Slot[] {
     if (i < 0 && !st) continue;
     let start: number;
     let end: number;
+    // Başlatılmış günde, elle bitiş verilmedikçe ayarlardaki bitiş saati üst sınırdır.
+    let cap = Infinity;
     if (st) {
       start = st.startMs;
-      end = st.endMs && st.endMs > st.startMs ? st.endMs : st.startMs + wakeMs;
+      const planned = st.endMs && st.endMs > st.startMs ? st.endMs : null;
+      const w = planned ? null : inp.fallback(day.getDay());
+      if (w) cap = atTime(w.end <= w.start ? plusDays(day, 1) : day, w.end);
+      end = planned ?? Math.min(st.startMs + wakeMs, cap);
     } else {
       const w = inp.fallback(day.getDay());
       if (!w) continue;
@@ -80,7 +85,7 @@ export function planningWindows(inp: WindowInput): Slot[] {
     if (sl) {
       start = Math.max(start, sl.wakeMs);
       // Uyanmadan önce açılmış gün kaydında uyanıklık süresi gece saatinden sayılmaz.
-      if (st && !st.endMs && st.startMs < sl.wakeMs) end = sl.hardStopMs;
+      if (st && !st.endMs && st.startMs < sl.wakeMs) end = Math.min(sl.hardStopMs, cap);
       end = Math.min(end, sl.hardStopMs);
     }
     if (end - start < STEP) continue;

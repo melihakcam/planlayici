@@ -1,5 +1,6 @@
 /** Gün şablonları: sabit bloklar, kapasite ve derin iş saatleri (saf işlevler). */
 import type { Cikis } from "./cikis.ts";
+import { trips } from "./daymodel.ts";
 import { atTime, dateKey, MIN, type HourWindow, type Slot } from "./window.ts";
 
 export const BLOK_TURLERI = ["yol", "vardiya", "ders", "yemek", "diger"] as const;
@@ -90,15 +91,23 @@ export const sablonDolu = (days: Map<string, SablonIcerik>): Slot[] =>
 export const sablonsuz = <T extends Slot>(slots: T[], days: Map<string, unknown>): T[] =>
   slots.filter((s) => !days.has(dateKey(new Date(s.start))));
 
-/** Şablonlu günlerde çıkış: ders ya da vardiyanın hemen önündeki "yol" bloğunun başlangıcı. */
+/**
+ * Şablonlu günlerde çıkış: her yolculuğun (bkz. `trips`) ilk ders ya da vardiyasından önce. Yol süresi şablondaki
+ * "yol" bloklarından gelir; hemen önünde yol bloğu varsa onun başlangıcı, yoksa aynı süre kadar öncesi.
+ */
 export function sablonCikislari(days: Map<string, SablonIcerik>): Cikis[] {
   const out: Cikis[] = [];
   for (const [date, s] of days) {
     const blocks = s.blocks.map((b) => ({ kind: b.kind, ...aralik(date, b) }));
-    for (const b of blocks) {
-      if (b.kind !== "ders" && b.kind !== "vardiya") continue;
-      const yol = blocks.find((y) => y.kind === "yol" && y.end <= b.start && b.start - y.end <= 15 * MIN);
-      if (yol) out.push({ kind: b.kind, leaveMs: yol.start, startMs: b.start, rain: false });
+    const yollar = blocks.filter((b) => b.kind === "yol");
+    const travelMin = Math.max(0, ...yollar.map((y) => (y.end - y.start) / MIN));
+    if (!travelMin) continue;
+    const onunde = (start: number) => yollar.find((y) => y.end <= start && start - y.end <= 15 * MIN);
+    for (const kind of ["ders", "vardiya"] as const) {
+      const slots = blocks.filter((b) => b.kind === kind).map((b) => ({ start: b.start, end: b.end }));
+      for (const t of trips(slots, travelMin)) {
+        out.push({ kind, leaveMs: onunde(t.start)?.start ?? t.start - travelMin * MIN, startMs: t.start, rain: false });
+      }
     }
   }
   return out.sort((a, b) => a.leaveMs - b.leaveMs);

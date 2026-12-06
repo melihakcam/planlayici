@@ -1,6 +1,7 @@
 /**
  * Haftalık proje hedeflerini günlere dağıtır. Saf işlevler; en az 45 dakikalık oturum varsayar.
  */
+import { derinErken, enerjiDerin, enerjiSiniri, type Enerji } from "./enerji-gun.ts";
 import { earliestStart } from "./place.ts";
 import { clipToHourWindows, dateKey, inHourWindows, MIN, STEP, type HourWindow, type Slot } from "./window.ts";
 
@@ -70,6 +71,8 @@ export function distributeGoals(i: {
   longBreakMs: number;
   /** Günlük toplam çalışma sınırı; 0 = sınırsız */
   dailyMaxMs?: number;
+  /** Sabah enerji cevapları (tarih → seviye) */
+  energy?: Map<string, Enerji>;
 }): { placed: GoalPlacement[]; unplaced: { projectId: string; sessions: number }[] } {
   const len = GOAL_SESSION_MIN * MIN;
   const blocks = [...(i.blocks ?? [])];
@@ -84,17 +87,23 @@ export function distributeGoals(i: {
   const placed: GoalPlacement[] = [];
 
   const find = (day: string, energy: "derin" | "orta" | "hafif"): number | null => {
-    if (i.dailyMaxMs && (load.get(day) ?? 0) + len > i.dailyMaxMs) return null;
-    const own = i.slots.filter((s) => dateKey(new Date(s.start)) === day);
+    const level = i.energy?.get(day);
+    const max = enerjiSiniri(level, i.dailyMaxMs || null);
+    if (max !== null && (load.get(day) ?? 0) + len > max) return null;
+    const best = enerjiDerin(level, i.best);
+    const own = i.slots
+      .filter((s) => dateKey(new Date(s.start)) === day)
+      // Yorgun günde derin iş öğleden önceye konmaz
+      .map((s) => (energy === "derin" && derinErken(level, s.start) ? { start: new Date(s.start).setHours(12, 0, 0, 0), end: s.end } : s));
     for (const strict of [true, false]) {
       for (const s of own) {
-        const win = strict && energy === "derin" ? clipToHourWindows(s, i.best, len) : s;
+        const win = strict && energy === "derin" ? clipToHourWindows(s, best, len) : s;
         if (!win) continue;
         // 15 dakikalık adımlarla ilk uygun başlangıç
         for (let from = win.start; from + len <= win.end; from += STEP) {
           const at = earliestStart({ start: from, end: win.end }, len, blocks, i.bufferMs, i.longBreakMs);
           if (at == null) break;
-          if (strict && energy === "hafif" && inHourWindows(at, i.best)) {
+          if (strict && energy === "hafif" && inHourWindows(at, best)) {
             from = at;
             continue;
           }

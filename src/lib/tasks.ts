@@ -1,5 +1,6 @@
 import { all, batch, get, me, nowIso, parseYmd, run, uid, ymd } from "./db";
 import { restoreStatements, type TaskSnapshot } from "./engine/restore";
+import { kuyrukDurumu } from "./engine/kuyruk-durum";
 import { HAZIRLIK_VARSAYILAN_DK, turMu } from "./engine/geriye";
 import { deleteEvent, dropFutureBlocksAll } from "./events";
 import { TIME_PREFS, type Task, type TimePref } from "./types";
@@ -305,7 +306,7 @@ export async function updateTask(id: string, patch: TaskInput): Promise<Task> {
       kind: turMu(next.kind) ? next.kind : null,
       units: cleanUnits(next.units),
       course_id: next.course_id || null,
-      auto_queue: Math.sign(Number(next.auto_queue) || 0),
+      auto_queue: kuyrukDurumu(cur, patch),
     },
   );
   // Tahmin açıkça değiştirildiyse kişiye özel kalan tahminler geçersizdir.

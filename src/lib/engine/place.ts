@@ -51,6 +51,20 @@ export function suggestDay(slots: Slot[], needMs: number, afterMs: number): stri
   return (days.find(([, ms]) => ms >= needMs) ?? [...days].sort((a, b) => b[1] - a[1])[0])?.[0];
 }
 
+/** Son tarihine yetişmeyen iş için gün önermek yerine gösterilen seçenek */
+export const YETISMEZ_SECENEK = "süreyi azalt ya da önceliği yükselt";
+
+/**
+ * Sığmayan işin açıklaması. Son tarihine yetişmeyen işe gün önerilmez (öneri son tarihten sonraya düşerdi).
+ */
+export function sigmayanOneri(i: { risk: boolean; eksik: string; onEk: string; slots: Slot[]; needMs: number; afterMs: number }): {
+  reason: string;
+  suggestedDate?: string;
+} {
+  if (i.risk) return { reason: `son tarihe yetişmez: ${i.eksik} eksik · ${YETISMEZ_SECENEK}` };
+  return { reason: `${i.onEk}${i.eksik} eksik zaman`, suggestedDate: suggestDay(i.slots, i.needMs, i.afterMs) };
+}
+
 /** Takvim etkinliğinin adı bir iş vardiyasını mı anlatıyor? ("İş", "Vardiya", "Mesai") */
 export function isWorkTitle(title: string): boolean {
   return /(^|[^\p{L}])(iş|işte|vardiya\p{L}*|mesai\p{L}*|shift)($|[^\p{L}])/u.test(title.toLocaleLowerCase("tr-TR"));
