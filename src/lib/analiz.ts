@@ -224,3 +224,44 @@ export async function saveClosingNote(date: string, content: string) {
     [noteKey(date), text, nowIso()],
   );
 }
+
+export type TimelineItem = { title: string; startMs: number; endMs: number };
+
+/** Günün planlanan blokları ile gerçekleşen çalışması (odak oturumları ve "Bitti / Yarım" yanıtları). */
+export async function dayTimeline(date: string): Promise<{ planned: TimelineItem[]; actual: TimelineItem[] }> {
+  const from = parseYmd(date).getTime();
+  const to = addDays(parseYmd(date), 1).getTime();
+  const [events, outcomes, focus] = await Promise.all([
+    all<{ id: string; title: string; start_ms: number; end_ms: number }>(
+      `SELECT id, title, start_ms, end_ms FROM events
+       WHERE user_id = @me AND deleted = 0 AND (task_id IS NOT NULL OR series_id LIKE 'oturum:%') AND start_ms >= ? AND start_ms < ?`,
+      [from, to],
+    ),
+    all<{ event_id: string; task_id: string | null; title: string | null; start_ms: number; planned_min: number; actual_min: number; outcome: string }>(
+      `SELECT o.event_id, o.task_id, t.title, o.start_ms, o.planned_min, o.actual_min, o.outcome
+       FROM block_outcomes o LEFT JOIN tasks t ON t.id = o.task_id WHERE o.user_id = @me AND o.start_ms >= ? AND o.start_ms < ?`,
+      [from, to],
+    ),
+    all<{ task_id: string | null; title: string | null; started_at: string; minutes: number }>(
+      `SELECT f.task_id, t.title, f.started_at, f.minutes FROM focus_sessions f LEFT JOIN tasks t ON t.id = f.task_id
+       WHERE f.user_id = @me AND f.abandoned = 0 AND f.started_at >= ? AND f.started_at < ?`,
+      [new Date(from).toISOString(), new Date(to).toISOString()],
+    ),
+  ]);
+  const item = (title: string | null, start: number, min: number) => ({ title: title ?? "Odak", startMs: start, endMs: start + min * 60_000 });
+  const live = new Set(events.map((e) => e.id));
+  const planned = [
+    ...events.map((e) => ({ title: e.title, startMs: Number(e.start_ms), endMs: Number(e.end_ms) })),
+    // Takvimden kaldırılmış (yeniden planlanmış) bloklar da planın parçasıydı
+    ...outcomes.filter((o) => !live.has(o.event_id)).map((o) => item(o.title, Number(o.start_ms), o.planned_min)),
+  ];
+  const actual = [
+    ...focus.map((f) => item(f.title, Date.parse(f.started_at), f.minutes)),
+    // Odak sayacı açılmadan "Bitti / Yarım" denmiş bloklar
+    ...outcomes
+      .filter((o) => o.outcome !== "skipped" && o.actual_min > 0 && !focus.some((f) => f.task_id && f.task_id === o.task_id))
+      .map((o) => item(o.title, Number(o.start_ms), o.actual_min)),
+  ];
+  const sort = (a: TimelineItem, b: TimelineItem) => a.startMs - b.startMs;
+  return { planned: planned.sort(sort), actual: actual.sort(sort) };
+}

@@ -1,5 +1,7 @@
 import { addDays, all, get, nowIso, parseYmd, run, runAs, uid, ymd } from "./db";
 import { createEvent, deleteEvent, listEvents } from "./events";
+import { analysisRecords } from "./analiz";
+import { estimateDeviation } from "./engine/analytics";
 import { adjustEstimate } from "./engine/calibration";
 import { formatMinutes } from "./engine/capacity";
 import { scoreTask } from "./engine/rank";
@@ -36,7 +38,14 @@ export async function freeSlots(fromMs: number, days: number, ignore: string[] =
   first.setHours(0, 0, 0, 0);
   for (let d = addDays(first, -1); d.getTime() <= until; d = addDays(d, 1)) {
     const date = dateKey(d);
-    plans.set(date, estimateSleep({ date, samples, settings: s.sleep, todayState: states.get(date) ?? null }));
+    const wd = String(d.getDay());
+    const override = s.twin
+      ? {
+          wake: typeof s.twin[`wake:${wd}`] === "string" ? String(s.twin[`wake:${wd}`]) : undefined,
+          bed: typeof s.twin[`bed:${wd}`] === "string" ? String(s.twin[`bed:${wd}`]) : undefined,
+        }
+      : undefined;
+    plans.set(date, estimateSleep({ date, samples, settings: s.sleep, todayState: states.get(date) ?? null, override }));
   }
   const windows = planningWindows({
     fromMs: ceilStep(fromMs),
@@ -50,7 +59,7 @@ export async function freeSlots(fromMs: number, days: number, ignore: string[] =
   const events = await listEvents(fromMs, until);
   // ignore: yeri yeniden belirlenecek bloklar dolu sayılmaz
   const timed = events.filter((e) => !e.all_day && !ignore.includes(e.id));
-  const workEvents = timed.filter((e) => !e.task_id && isWorkTitle(e.title));
+  const workEvents = timed.filter((e) => !e.task_id && !e.series_id?.startsWith("oturum:") && isWorkTitle(e.title));
   const job = s.jobBlock
     ? skeletonBusy({
         fromMs,
@@ -223,8 +232,20 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
   // Alt görevi olan ana görevleri değil, alt görevleri planla.
   const parents = new Set(tasks.filter((t) => t.parent_id).map((t) => t.parent_id));
   // Süre, kategorideki geçmiş sapmaya göre düzeltilir; üstüne gerçekçi plan payı (%20) eklenir.
+  // Dijital ikizde bir proje için elle girilen oran, alan/tahmin çarpanının önüne geçer.
+  const learned = new Map(
+    estimateDeviation(await analysisRecords(now - 90 * 864e5), "project")
+      .filter((d) => d.key !== "genel" && d.n >= 3)
+      .map((d) => [d.key, d.ratio]),
+  );
+  const multiplierFor = (t: Task & { cat_area?: string | null }) => {
+    const manual = t.project_id ? Number(s.twin[`ratio:project:${t.project_id}`]) : NaN;
+    if (Number.isFinite(manual) && manual >= 0.5 && manual <= 3) return manual;
+    const own = t.project_id ? learned.get(t.project_id) : undefined;
+    return own != null ? Math.min(3, Math.max(0.5, own)) : insight.multiplierFor(t.cat_area ?? "genel");
+  };
   const needMin = (t: Task & { cat_area?: string | null }) =>
-    Math.max(5, Math.round(adjustEstimate(t.duration_min, insight.multiplierFor(t.cat_area ?? "genel")) * 1.2));
+    Math.max(5, Math.round(adjustEstimate(t.duration_min, multiplierFor(t)) * 1.2));
   tasks = tasks.filter((t) => !parents.has(t.id) && needMin(t) - Number(t.scheduled) >= 5);
   const rankDay = opts.rankDate ?? today;
   const projectStats = await listProjectStats();

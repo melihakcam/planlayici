@@ -2,7 +2,7 @@
 
 import { Moon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, useApi } from "@/lib/client";
+import { api, fmtTime, useApi } from "@/lib/client";
 import { onChanged, toast } from "./toast";
 import TaskActions from "./TaskActions";
 import EmojiReaction from "./rare/emoji-reaction";
@@ -13,7 +13,9 @@ type Closing = {
   carried: { id: string; title: string; minutes: number; postponed: number }[];
   note: string;
   answers: number;
+  timeline?: { planned: Span[]; actual: Span[] };
 };
+type Span = { title: string; startMs: number; endMs: number };
 
 /**
  * Gün sonu kapanışı (yaklaşık 2 dk): biten işler, devreden işler (bırak / küçült / yarına) ve tek satır not.
@@ -80,6 +82,12 @@ export default function GunSonu() {
           </ul>
         )}
       </div>
+      {c.data.timeline && (c.data.timeline.planned.length > 0 || c.data.timeline.actual.length > 0) && (
+        <div className="grid grid-cols-2 gap-2">
+          <Timeline title="Planlanan" items={c.data.timeline.planned} />
+          <Timeline title="Gerçekleşen" items={c.data.timeline.actual} />
+        </div>
+      )}
       {c.data.carried.length > 0 && (
         <div className="space-y-2">
           <p className="muted text-xs">Devreden işler: her biri için bir seçim yapabilirsin</p>
@@ -110,5 +118,27 @@ export default function GunSonu() {
         {saved && <p className="muted mt-1 text-xs">Kaydedildi.</p>}
       </div>
     </section>
+  );
+}
+
+function Timeline({ title, items }: { title: string; items: Span[] }) {
+  return (
+    <div className="min-w-0">
+      <p className="muted text-xs">{title}</p>
+      {items.length === 0 ? (
+        <p className="muted mt-1 text-xs">Kayıt yok.</p>
+      ) : (
+        <ol className="mt-1 space-y-1">
+          {items.map((i, n) => (
+            <li key={n} className="rounded-lg border border-theme px-2 py-1 text-xs">
+              <span className="muted block tabular-nums">
+                {fmtTime(new Date(i.startMs))}–{fmtTime(new Date(i.endMs))}
+              </span>
+              <span className="block truncate font-medium">{i.title}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }

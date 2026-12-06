@@ -10,7 +10,20 @@ import { emitChanged, toast } from "@/components/toast";
 import { addDays, api, fmtDate, fmtTime, useApi, ymd } from "@/lib/client";
 
 type Win = { start: string; end: string };
-type PlanProject = { id: string; name: string; color: string; area: string; selected: boolean; weekSessions: number; placed: number };
+type PlanProject = {
+  id: string;
+  name: string;
+  color: string;
+  area: string;
+  selected: boolean;
+  weekSessions: number;
+  placed: number;
+  goalHours: number;
+  doneHours: number;
+  plannedHours: number;
+  suggested: number;
+};
+type Distribution = { placed: Preview["placed"]; unplaced: { title: string; sessions: number }[] };
 type PlanData = {
   week: string;
   date: string;
@@ -78,7 +91,15 @@ export default function PlanPage() {
           <div className="skeleton h-20" />
         </div>
       ) : tab === "hafta" ? (
-        <WeekPicker data={week.data} onSaved={() => (week.reload(), setTab("bugun"))} />
+        <div className="space-y-6">
+          <WeekGoals data={week.data} onSaved={week.reload} />
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold text-violet-600">Gelişmiş: oturum sayısını elle seç</summary>
+            <div className="mt-3">
+              <WeekPicker data={week.data} onSaved={() => (week.reload(), setTab("bugun"))} />
+            </div>
+          </details>
+        </div>
       ) : (
         <DayPlanner key={tab} date={tab === "bugun" ? today : ymd(addDays(new Date(), 1))} isToday={tab === "bugun"} onGoWeek={() => setTab("hafta")} />
       )}
@@ -97,6 +118,95 @@ function Stepper({ value, onChange, label }: { value: number; onChange: (v: numb
         <Plus size={16} />
       </button>
     </div>
+  );
+}
+
+function WeekGoals({ data, onSaved }: { data: PlanData; onSaved: () => void }) {
+  const [hours, setHours] = useState<Record<string, string>>(() =>
+    Object.fromEntries(data.projects.map((p) => [p.id, p.goalHours ? String(p.goalHours) : ""])),
+  );
+  const [saving, setSaving] = useState(false);
+  const [result, setResult] = useState<Distribution | null>(null);
+  const total = Object.values(hours).reduce((a, v) => a + (Number(v) || 0), 0);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      for (const p of data.projects) {
+        const v = Number(hours[p.id]) || 0;
+        if (v !== p.goalHours) await api(`/api/projects/${p.id}`, { method: "PATCH", body: { weekly_hours: v } });
+      }
+      const r = await api<Distribution>("/api/oturum", { method: "PUT", body: { distribute: true } });
+      setResult(r);
+      toast(`${r.placed.length} oturum günlere dağıtıldı`, "success");
+      emitChanged();
+      onSaved();
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="card animate-rise space-y-4">
+      <div>
+        <h2 className="text-lg font-bold">Bu haftanın hedefleri</h2>
+        <p className="muted text-sm">
+          Proje başına haftalık saat yaz; oturumları kalan günlere ben dağıtırım. Toplam: <span className="font-semibold text-[var(--text)]">{total} saat</span>
+        </p>
+      </div>
+      <ul className="divide-y divide-[var(--border)]">
+        {data.projects.map((p) => (
+          <li key={p.id} className="flex items-center gap-3 py-2">
+            <span className="h-9 w-1.5 shrink-0 rounded-full" style={{ background: p.color }} aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">{p.name}</p>
+              <p className="muted text-xs">
+                {p.doneHours} sa yapıldı · {p.plannedHours} sa takvimde
+                {p.goalHours > 0 && ` · hedef ${p.goalHours} sa`}
+              </p>
+              {p.goalHours > 0 && (
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/10 dark:bg-white/10" aria-hidden>
+                  <div className="h-full" style={{ width: `${Math.min(100, (p.doneHours / p.goalHours) * 100)}%`, background: p.color }} />
+                </div>
+              )}
+            </div>
+            <input
+              type="number"
+              min={0}
+              max={80}
+              step={0.5}
+              className="input w-20"
+              placeholder="0"
+              value={hours[p.id] ?? ""}
+              onChange={(e) => setHours({ ...hours, [p.id]: e.target.value })}
+              aria-label={`${p.name} haftalık saat hedefi`}
+            />
+          </li>
+        ))}
+      </ul>
+      <button className="btn hero-gradient w-full text-base text-white shadow-lg" onClick={save} disabled={saving}>
+        <CalendarCheck size={18} /> {saving ? "Dağıtılıyor…" : "Kaydet ve günlere dağıt"}
+      </button>
+      {result && (
+        <div className="space-y-1 text-sm">
+          {result.placed.map((s) => (
+            <p key={`${s.projectId}:${s.start}`}>
+              <span className="muted tabular-nums">
+                {fmtDate(ymd(new Date(s.start)), { weekday: "short", day: "numeric" })} {fmtTime(s.start)}–{fmtTime(s.end)}
+              </span>{" "}
+              {s.title}
+            </p>
+          ))}
+          {result.unplaced.length > 0 && (
+            <p className="text-amber-700 dark:text-amber-300">
+              Bu haftaya sığmadı: {result.unplaced.map((u) => `${u.title} (${u.sessions} oturum)`).join(", ")}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -170,6 +280,8 @@ function DayPlanner({ date, isToday, onGoWeek }: { date: string; isToday: boolea
     setWindows(day.data.defaultWindows);
     const c: Record<string, number> = {};
     for (const s of day.data.daySessions) c[s.projectId] = (c[s.projectId] ?? 0) + 1;
+    // Güne henüz oturum konmadıysa haftalık hedefin bugüne düşen payı önerilir
+    if (!day.data.daySessions.length) for (const p of day.data.projects) if (p.suggested) c[p.id] = p.suggested;
     setCounts(c);
   }, [day.data, windows]);
 

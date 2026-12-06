@@ -1,6 +1,6 @@
 import { ymd } from "@/lib/db";
 import { body, json, route } from "@/lib/http";
-import { getPlanData, planDay, saveWeek, type PlanItem, type Window } from "@/lib/sessions";
+import { distributeWeek, getPlanData, planDay, saveWeek, type PlanItem, type Window } from "@/lib/sessions";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,9 @@ export const GET = route(async (req) => json(await getPlanData(validDate(new URL
 
 /** Haftalık seçim kaydı */
 export const PUT = route(async (req) => {
-  const b = await body<{ date?: string; items?: PlanItem[] }>(req);
+  const b = await body<{ date?: string; items?: PlanItem[]; distribute?: boolean }>(req);
+  // { distribute: true } → haftalık saat hedeflerini kalan günlere dağıt
+  if (b.distribute) return json(await distributeWeek());
   await saveWeek(validDate(b.date), b.items ?? []);
   return json({ ok: true });
 });

@@ -17,7 +17,7 @@ export type SleepPlan = {
   bedMs: number;
   /** Yatmadan önceki son planlanabilir an (varsayılan: 30 dk önce) */
   hardStopMs: number;
-  source: "actual" | "learned" | "settings";
+  source: "actual" | "learned" | "settings" | "manual";
   /** Öğrenilen değeri besleyen kayıt sayısı */
   samples: number;
 };
@@ -44,6 +44,8 @@ export type SleepInput = {
   settings: SleepSettings;
   /** Bugün "Güne başla"ya basıldıysa gerçek uyanma saati kullanılır */
   todayState?: { startMs: number; endMs: number | null } | null;
+  /** Dijital ikizde elle düzeltilen uyku saatleri; öğrenilen değerin önüne geçer */
+  override?: { wake?: string; bed?: string };
   /** Kaç gün geriye bakılacak (varsayılan 28) */
   lookbackDays?: number;
 };
@@ -62,14 +64,25 @@ export function estimateSleep(i: SleepInput): SleepPlan {
 
   const learnedWake = median(wakes);
   const learnedBed = median(beds);
+  const manualWake = /^([01]\d|2[0-3]):[0-5]\d$/.test(i.override?.wake ?? "") ? i.override!.wake! : null;
+  const manualBed = /^([01]\d|2[0-3]):[0-5]\d$/.test(i.override?.bed ?? "") ? i.override!.bed! : null;
+  const learned = learnedWake != null && wakes.length >= MIN_SAMPLES;
+  const usual = manualWake
+    ? atTime(day, manualWake)
+    : learned
+      ? atTime(day, `${pad(Math.floor(learnedWake / 60))}:${pad(learnedWake % 60)}`)
+      : atTime(day, i.settings.wake);
   // Gece 05:00'ten önce ve olağan uyanmadan çok erken basılan "Güne başla" uyanma sayılmaz (hâlâ uyanık kalınmış).
-  const usual = learnedWake != null && wakes.length >= MIN_SAMPLES ? day.getTime() + learnedWake * MIN : atTime(day, i.settings.wake);
   const started = i.todayState && dateKey(new Date(i.todayState.startMs)) === i.date ? i.todayState.startMs : null;
   const actual = started != null && !(new Date(started).getHours() < 5 && started < usual - 3 * 60 * MIN) ? started : null;
-  const source: SleepPlan["source"] = actual ? "actual" : learnedWake != null && wakes.length >= MIN_SAMPLES ? "learned" : "settings";
-  const wakeMs = actual ?? (learnedWake != null && wakes.length >= MIN_SAMPLES ? atTime(day, `${pad(Math.floor(learnedWake / 60))}:${pad(learnedWake % 60)}`) : atTime(day, i.settings.wake));
+  const source: SleepPlan["source"] = actual ? "actual" : manualWake || manualBed ? "manual" : learned ? "learned" : "settings";
+  const wakeMs = actual ?? usual;
 
-  const bedMin = learnedBed != null && beds.length >= MIN_SAMPLES ? learnedBed : off(atTime(day, i.settings.bedtime) - day.getTime());
+  const bedMin = manualBed
+    ? off(atTime(day, manualBed) - day.getTime())
+    : learnedBed != null && beds.length >= MIN_SAMPLES
+      ? learnedBed
+      : off(atTime(day, i.settings.bedtime) - day.getTime());
   let bedMs = day.getTime() + bedMin * MIN;
   // 01:30 gibi gece yarısını geçen yatış, aynı günün değil ertesi günün sabahıdır.
   if (bedMs <= wakeMs) bedMs += DAY;

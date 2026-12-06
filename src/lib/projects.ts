@@ -26,8 +26,11 @@ export async function listProjectStats(ref = new Date()): Promise<ProjectStats[]
     ),
     all<{ project_id: string; start_ms: number; end_ms: number }>(
       `SELECT t.project_id, e.start_ms, e.end_ms FROM events e JOIN tasks t ON t.id = e.task_id
-       WHERE e.deleted = 0 AND e.user_id = @me AND t.project_id IS NOT NULL AND e.start_ms < ? AND e.end_ms > ?`,
-      [end.getTime(), start.getTime()],
+       WHERE e.deleted = 0 AND e.user_id = @me AND t.project_id IS NOT NULL AND e.start_ms < ? AND e.end_ms > ?
+       UNION ALL
+       SELECT substr(e.series_id, 8) AS project_id, e.start_ms, e.end_ms FROM events e
+       WHERE e.deleted = 0 AND e.user_id = @me AND e.series_id LIKE 'oturum:%' AND e.start_ms < ? AND e.end_ms > ?`,
+      [end.getTime(), start.getTime(), end.getTime(), start.getTime()],
     ),
     all<{ project_id: string; minutes: number }>(
       `SELECT t.project_id, f.minutes FROM focus_sessions f JOIN tasks t ON t.id = f.task_id

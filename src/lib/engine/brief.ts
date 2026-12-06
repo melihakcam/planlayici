@@ -112,6 +112,8 @@ export type EveningInput = {
   /** Bu hafta ve geçen haftanın tamamlama oranı (0–1) ile biten blok sayısı; veri yoksa null */
   trend: { thisRate: number | null; lastRate: number | null; thisDone: number; lastDone: number } | null;
   tomorrow: { planned: boolean; taskCount: number; plannedMin: number; overloaded: boolean };
+  /** Dijital ikizden tek cümlelik öğrenme notu */
+  note?: string | null;
 };
 
 const pct = (x: number) => `%${Math.round(x * 100)}`;
@@ -139,6 +141,7 @@ export function eveningBrief(i: EveningInput): Brief {
     lines.push(tm.overloaded ? "Yarın dolu görünüyor; planı kurarken bazı işleri çıkar." : "Yarın için plan yok; 1 dakikada kur.");
     tomorrowShort = "Yarını planlayalım";
   }
+  if (i.note) lines.push(i.note);
   const first = done || carried ? `${done} iş bitti${carried ? `, ${carried} devretti` : ""}` : "Bugün kayıtlı iş yok";
   return { kind: "aksam", title: "Akşam özeti", lines, push: { title: "Akşam özeti", body: `${first}\n${tomorrowShort}` }, href: tm.planned ? "/" : "/planla?sekme=yarin" };
 }

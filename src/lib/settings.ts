@@ -1,4 +1,5 @@
 import { all, batch } from "./db";
+import type { TwinOverrides } from "./engine/twin";
 import { DEFAULT_THEME, isThemeId, type ThemeId } from "./tema";
 
 export type Settings = {
@@ -42,6 +43,8 @@ export type Settings = {
   longBreakMin: number;
   /** Genel uyku saatleri; geçmiş yoksa uyku penceresi bunlara göre hesaplanır */
   sleep: { bedtime: string; wake: string };
+  /** Dijital ikiz kartında elle düzeltilen değerler; öğrenilen profilin önüne geçer */
+  twin: TwinOverrides;
   /** "Güne başla"dan sonra planlanan uyanıklık süresi (saat) */
   wakeHours: number;
   /**
@@ -111,6 +114,7 @@ export const DEFAULT_SETTINGS: Settings = {
   travelSchoolMin: 0,
   longBreakMin: 15,
   sleep: { bedtime: "23:30", wake: "08:00" },
+  twin: {},
   wakeHours: 16,
   planMode: "oneri",
   theme: DEFAULT_THEME,
@@ -152,6 +156,18 @@ export function normalizeShifts(raw: unknown): Settings["shifts"] {
     .filter((x) => typeof x.date === "string" && DATE.test(x.date))
     .map((x) => ({ date: String(x.date), start: hmOr(x.start, "09:00"), end: hmOr(x.end, "17:00") }))
     .slice(0, 60);
+}
+
+/** Dijital ikiz düzeltmeleri: kısa anahtar/değer çiftleri; sayılar ve saat metinleri saklanır. */
+export function normalizeTwin(raw: unknown): Settings["twin"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: TwinOverrides = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 80)) {
+    if (!/^[a-zA-Z0-9:_-]{1,80}$/.test(k)) continue;
+    if (typeof v === "string" && v.length <= 120) out[k] = v;
+    else if (Number.isFinite(Number(v))) out[k] = Number(v);
+  }
+  return out;
 }
 
 /** Bildirim ayarlarını varsayılanlarla birleştirir ve doğrular (eski kayıtlarda yeni alanlar yoktur). */export function normalizeNotify(raw: unknown): Settings["notify"] {
@@ -196,6 +212,7 @@ export async function getSettings(): Promise<Settings> {
   out.notify = normalizeNotify(out.notify);
   out.sleep = normalizeSleep(out.sleep);
   out.shifts = normalizeShifts(out.shifts);
+  out.twin = normalizeTwin(out.twin);
   if (out.planMode !== "otomatik") out.planMode = "oneri";
   if (!isThemeId(out.theme)) out.theme = DEFAULT_THEME;
   return out as Settings;
@@ -206,6 +223,7 @@ export async function saveSettings(patch: Partial<Settings>) {
   if (clean.notify !== undefined) clean.notify = normalizeNotify(clean.notify);
   if (clean.sleep !== undefined) clean.sleep = normalizeSleep(clean.sleep);
   if (clean.shifts !== undefined) clean.shifts = normalizeShifts(clean.shifts);
+  if (clean.twin !== undefined) clean.twin = normalizeTwin(clean.twin);
   if (clean.planMode !== undefined && clean.planMode !== "otomatik" && clean.planMode !== "oneri") throw new Error("Geçersiz planlama modu");
   if (clean.theme !== undefined && !isThemeId(clean.theme)) throw new Error("Geçersiz tema");
   await batch(

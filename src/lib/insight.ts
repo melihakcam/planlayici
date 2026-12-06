@@ -1,5 +1,6 @@
 import { all } from "./db";
 import { adjustEstimate, bestWindows, energyProfile, estimateMultiplier, type EnergyRecord, type HistoryRecord } from "./engine";
+import { twinBest } from "./engine/twin";
 import type { HourWindow } from "./engine/window";
 import { getDayState } from "./gun";
 import { getSettings } from "./settings";
@@ -90,11 +91,16 @@ export async function getInsight(preloaded?: EnergyRecord[]): Promise<Insight> {
   const dayStartHour = state ? new Date(state.startMs).getHours() : Number(s.workStart.split(":")[0]) || 8;
   const tz = tzOffsetMin();
   const profile = energyProfile(records, { tzOffsetMin: tz, dayStartHour });
-  const best = bestWindows(profile, 120, 3).map((w) => ({ startHour: w.startHour, hours: w.hours }));
+  const learnedBest = bestWindows(profile, 120, 3).map((w) => ({ startHour: w.startHour, hours: w.hours }));
+  const manualBest = twinBest(s.twin);
+  const best = manualBest.length ? manualBest : learnedBest;
   const samples = history.filter((h) => h.estimateMin > 0 && h.actualMin > 0).length;
   const opts = { fallback: 1 };
   return {
-    multiplierFor: (cat) => estimateMultiplier(history, cat, opts),
+    multiplierFor: (cat) => {
+      const manual = Number(s.twin[`ratio:area:${cat}`]);
+      return Number.isFinite(manual) && manual >= 0.5 && manual <= 3 ? manual : estimateMultiplier(history, cat, opts);
+    },
     overall: { multiplier: estimateMultiplier(history, "\u0000genel", opts), samples },
     profile,
     best,

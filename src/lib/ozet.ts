@@ -22,6 +22,8 @@ import { listCourses } from "./courses";
 import { listOutcomes } from "./outcomes";
 import { freeSlots } from "./scheduler";
 import { getSettings } from "./settings";
+import { learningNote } from "./engine/twin";
+import { twinEstimates } from "./twin";
 import { listTasks } from "./tasks";
 import { VISIBLE } from "./visibility";
 
@@ -131,7 +133,9 @@ async function buildEvening(now: number, date?: string): Promise<Brief> {
   const cur = weeks.find((w) => w.weekStart === thisStart);
   const last = weeks.find((w) => w.weekStart === addDaysKey(thisStart, -7));
   const trend = cur ? { thisRate: completionRate(cur), lastRate: last ? completionRate(last) : null, thisDone: cur.done, lastDone: last?.done ?? 0 } : null;
+  const note = learningNote(await twinEstimates(), Boolean(plan?.planned_at));
   return eveningBrief({
+    note,
     done: closing.done.map((t) => t.title),
     carried: closing.carried.map((t) => ({ title: t.title, postponed: t.postponed })),
     trend,

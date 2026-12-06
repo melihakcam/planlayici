@@ -5,7 +5,9 @@ import { addDays, all, FIRST_USER_ID, get, me, nowIso, parseYmd, run, runAs, try
 import { inQuiet, notifyAllowed } from "./engine/notify";
 import { getDayState } from "./gun";
 import { generateBrief, getBrief, type BriefKey } from "./ozet";
+import { weekRange } from "./projects";
 import { selfHeal } from "./scheduler";
+import { distributeWeek } from "./sessions";
 import { getSettings } from "./settings";
 import { pruneUndo } from "./undo";
 import { autoTomorrow } from "./yarin";
@@ -287,6 +289,18 @@ async function tickUser(now: number) {
         });
     } catch (e) {
       console.error("[tick] kendini onarma", (e as Error).message);
+    }
+  }
+
+  // 3b2) Otomatik modda haftanın ilk günü saat hedefleri günlere dağıtılır.
+  const week = await weekRange(new Date(now));
+  if (s.planMode === "otomatik" && allowStrict && ymd(week.start) === today && (await claim(`hedef:${today}`))) {
+    try {
+      const r = await distributeWeek();
+      if (r.placed.length)
+        out.push({ strict: true, key: `hedef-bildirim:${today}`, title: "Haftan planlandı", body: `${r.placed.length} oturum günlere dağıtıldı.`, url: "/planla", tag: "hedef" });
+    } catch (e) {
+      console.error("[tick] haftalık hedef", (e as Error).message);
     }
   }
 

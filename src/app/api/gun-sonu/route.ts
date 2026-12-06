@@ -1,11 +1,15 @@
-import { closingDate, closingFor, saveClosingNote } from "@/lib/analiz";
+import { closingDate, closingFor, dayTimeline, saveClosingNote } from "@/lib/analiz";
 import { body, json, route } from "@/lib/http";
 import { generateBrief } from "@/lib/ozet";
 
 export const dynamic = "force-dynamic";
 
 /** ?date=YYYY-MM-DD (yoksa öznel gün) → günün biten ve devreden işleri, kapanış notu. */
-export const GET = route(async (req) => json(await closingFor(await closingDate(new URL(req.url).searchParams.get("date")))));
+export const GET = route(async (req) => {
+  const date = await closingDate(new URL(req.url).searchParams.get("date"));
+  const [closing, timeline] = await Promise.all([closingFor(date), dayTimeline(date)]);
+  return json({ ...closing, timeline });
+});
 
 /** { date?, note } → tek satır kapanış notu. */
 export const PUT = route(async (req) => {

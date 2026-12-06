@@ -1,20 +1,28 @@
 import { addDays, all, batch, nowIso, parseYmd, uid, ymd } from "./db";
-import { weekRange } from "./projects";
+import { distributeGoals, suggestDaySessions, GOAL_SESSION_MIN } from "./engine/goals";
+import { listEvents } from "./events";
+import { getInsight } from "./insight";
+import { freeSlots } from "./scheduler";
+import { getSettings } from "./settings";
+import { listProjectStats, weekRange } from "./projects";
 
-/** Planla ekranı: haftalık proje seçimi ve günün boş saatlerine 45 dakikalık oturum yerleştirme. */
-export const SESSION_MIN = 45;
+/** Planla ekranı: haftalık proje hedefleri ve günün boş saatlerine 45 dakikalık oturum yerleştirme. */
+export const SESSION_MIN = GOAL_SESSION_MIN;
 export const BREAK_MIN = 10;
 const PLAN_CAL = "local:plan";
 const M = 60_000;
+const DAY = 86_400_000;
+/** Haftalık hedeften kendiliğinden dağıtılan oturumların izi */
+const GOAL_NOTE = "hedef";
 
 export type Window = { start: string; end: string };
 export type PlanItem = { projectId: string; sessions: number };
 export type PlacedSession = { projectId: string; title: string; color: string; start: string; end: string };
 
-/** Varsayılan boş saatler: Pzt–Per kurstan sonra, Cuma ve hafta sonu tüm gün (ekranda her seferinde değiştirilebilir). */
+/** Varsayılan boş saatler: hafta içi akşam, hafta sonu gündüz (ekranda her seferinde değiştirilebilir). */
 export function defaultWindows(date: string): Window[] {
   const wd = parseYmd(date).getDay();
-  return wd >= 1 && wd <= 4 ? [{ start: "22:30", end: "00:30" }] : [{ start: "10:00", end: "00:00" }];
+  return wd >= 1 && wd <= 5 ? [{ start: "18:00", end: "22:00" }] : [{ start: "10:00", end: "22:00" }];
 }
 
 /** "22:30"–"00:30" gibi gece yarısını geçen aralıkları da milisaniyeye çevirir. */
@@ -57,13 +65,38 @@ export async function getPlanData(date: string) {
   ]);
   const goal = new Map(chosen.map((c) => [c.project_id, c.sessions]));
   const done = new Map(placed.map((p) => [p.series_id.slice(7), p.n]));
+  const stats = new Map((await listProjectStats(parseYmd(date))).map((p) => [p.id, p]));
+  const daysLeft = Math.max(1, Math.round((end.getTime() - parseYmd(date).getTime()) / DAY));
+  const suggested = new Map(
+    suggestDaySessions(
+      projects.map((p) => {
+        const st = stats.get(p.id);
+        const covered = ((st?.week_done_h ?? 0) + (st?.week_planned_h ?? 0)) * 60;
+        return { id: p.id, area: p.area, weeklyHours: st?.weekly_hours ?? 0, placedSessions: Math.floor(covered / SESSION_MIN) };
+      }),
+      daysLeft,
+    ).map((x) => [x.projectId, x.sessions]),
+  );
   return {
     week,
     date,
     sessionMin: SESSION_MIN,
     breakMin: BREAK_MIN,
     defaultWindows: defaultWindows(date),
-    projects: projects.map((p) => ({ ...p, selected: goal.has(p.id), weekSessions: goal.get(p.id) ?? 0, placed: done.get(p.id) ?? 0 })),
+    projects: projects.map((p) => {
+      const st = stats.get(p.id);
+      const goalHours = st?.weekly_hours ?? 0;
+      return {
+        ...p,
+        selected: goal.has(p.id) || goalHours > 0,
+        weekSessions: goal.get(p.id) ?? Math.ceil((goalHours * 60) / SESSION_MIN),
+        placed: done.get(p.id) ?? 0,
+        goalHours,
+        doneHours: st?.week_done_h ?? 0,
+        plannedHours: st?.week_planned_h ?? 0,
+        suggested: suggested.get(p.id) ?? 0,
+      };
+    }),
     daySessions: today.map((e) => ({ id: e.id, title: e.title, start: e.start, end: e.end, projectId: e.series_id.slice(7) })),
   };
 }
@@ -151,6 +184,68 @@ export async function planDay(date: string, windows: Window[], items: PlanItem[]
               ON CONFLICT (user_id, date) DO UPDATE SET planned_at = EXCLUDED.planned_at`,
         args: [date, ts],
       },
+    ]);
+  }
+  return { placed, unplaced };
+}
+
+/**
+ * Haftalık saat hedeflerinin kalanını haftanın kalan günlerine dağıtır. Daha önce dağıtılmış, henüz başlamamış
+ * oturumlar yenileriyle değişir; elle yerleştirilenler ve görev blokları olduğu gibi kalır.
+ */
+export async function distributeWeek() {
+  const now = Date.now();
+  const { end } = await weekRange(new Date(now));
+  const old = await all<{ id: string; project_id: string; start_ms: number; end_ms: number }>(
+    `SELECT id, substr(series_id, 8) AS project_id, start_ms, end_ms FROM events
+     WHERE user_id = @me AND deleted = 0 AND series_id LIKE 'oturum:%' AND description = ? AND start_ms > ? AND start_ms < ?`,
+    [GOAL_NOTE, now, end.getTime()],
+  );
+  const ids = old.map((e) => e.id);
+  const days = Math.max(1, Math.ceil((end.getTime() - now) / DAY));
+  const [stats, slots, events, insight, s] = await Promise.all([
+    listProjectStats(),
+    freeSlots(now, days, ids),
+    listEvents(now - DAY, end.getTime()),
+    getInsight(),
+    getSettings(),
+  ]);
+  const active = stats.filter((p) => p.status === "active" && p.weekly_hours > 0);
+  const needs = active.map((p) => {
+    const replaced = old.filter((e) => e.project_id === p.id).reduce((a, e) => a + (Number(e.end_ms) - Number(e.start_ms)) / M, 0);
+    const covered = (p.week_done_h + p.week_planned_h) * 60 - replaced;
+    return { id: p.id, area: p.area, minutes: Math.max(0, Math.round(p.weekly_hours * 60 - covered)) };
+  });
+  const r = distributeGoals({
+    needs,
+    slots: slots.filter((x) => x.start < end.getTime()),
+    best: insight.best,
+    blocks: events
+      .filter((e) => !e.all_day && !ids.includes(e.id) && (e.task_id || e.series_id?.startsWith("oturum:")))
+      .map((e) => ({ start: e.start_ms, end: e.end_ms })),
+    bufferMs: Math.max(s.bufferMin, BREAK_MIN) * M,
+    longBreakMs: s.longBreakMin * M,
+    dailyMaxMs: (s.dailyMaxMinutes || 0) * M,
+  });
+  const byId = new Map(active.map((p) => [p.id, p]));
+  const placed: PlacedSession[] = r.placed.map((x) => ({
+    projectId: x.projectId,
+    title: byId.get(x.projectId)!.name,
+    color: byId.get(x.projectId)!.color,
+    start: new Date(x.start).toISOString(),
+    end: new Date(x.end).toISOString(),
+  }));
+  const unplaced = r.unplaced.map((u) => ({ title: byId.get(u.projectId)!.name, sessions: u.sessions }));
+
+  if (ids.length || placed.length) {
+    const ts = nowIso();
+    await batch([
+      ...ids.map((id) => ({ sql: "DELETE FROM events WHERE user_id = @me AND id = ?", args: [id] })),
+      ...placed.map((x) => ({
+        sql: `INSERT INTO events (user_id, id, calendar_id, title, description, start, "end", start_ms, end_ms, series_id, dirty, created_at, updated_at)
+              VALUES (@me, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+        args: [uid(), PLAN_CAL, x.title, GOAL_NOTE, x.start, x.end, Date.parse(x.start), Date.parse(x.end), `oturum:${x.projectId}`, ts, ts],
+      })),
     ]);
   }
   return { placed, unplaced };
