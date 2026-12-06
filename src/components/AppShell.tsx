@@ -19,6 +19,7 @@ import { api, useApi } from "@/lib/client";
 import type { EventRow, ProjectStats } from "@/lib/types";
 import type { User } from "@/lib/users";
 import HizliEkle from "./HizliEkle";
+import IlkKurulum from "./IlkKurulum";
 import AltSekmeler from "./yeni/AltSekmeler";
 import { bolumu } from "@/lib/bolumler";
 import { clearQueue, flushQueue, onPending, pendingCount } from "@/lib/capture";
@@ -388,6 +389,8 @@ function Shell({ children }: { children: React.ReactNode }) {
         </span>
       )}
       <HizliEkle acik={ekle !== ""} etkinlik={ekle === "etkinlik"} onKapat={() => setEkle("")} />
+      {/* Programım boşsa ve kurulum atlanmadıysa ilk açılışta, hangi sayfadan girilirse girilsin */}
+      <IlkKurulum />
 
       <ToasterHost raised={pending > 0} />
       <UndoToasts />

@@ -6,8 +6,23 @@ import { api, ymd } from "@/lib/client";
 import type { Settings } from "@/lib/settings";
 import { emitChanged, toast } from "./toast";
 
-/** Tek seferlik vardiya ekler. Bugün, takvim ve Programım'da aynı şekilde kullanılır. */
-export default function VardiyaEkle({ gun, onEklendi, className = "" }: { gun?: string; onEklendi?: () => void; className?: string }) {
+type Vardiya = { date: string; start: string; end: string };
+
+/**
+ * Tek seferlik vardiya ekler. Bugün, takvim ve Programım'da aynı şekilde kullanılır. `ekle` verilirse ayara
+ * kendisi yazmaz, vardiyayı ona verir (Programım formu kendi kaydeder).
+ */
+export default function VardiyaEkle({
+  gun,
+  onEklendi,
+  ekle: disari,
+  className = "",
+}: {
+  gun?: string;
+  onEklendi?: () => void;
+  ekle?: (v: Vardiya) => void;
+  className?: string;
+}) {
   const [date, setDate] = useState(gun ?? ymd(new Date()));
   const [start, setStart] = useState("09:00");
   const [end, setEnd] = useState("17:00");
@@ -16,6 +31,11 @@ export default function VardiyaEkle({ gun, onEklendi, className = "" }: { gun?: 
   const ekle = async () => {
     if (mesgul) return;
     if (end <= start) return toast("Bitiş saati başlangıçtan sonra olmalı", "error");
+    if (disari) {
+      disari({ date, start, end });
+      onEklendi?.();
+      return;
+    }
     setMesgul(true);
     try {
       const cur = await api<Settings>("/api/settings");

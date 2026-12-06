@@ -1,6 +1,0 @@
-- main [ref=e2]:
-  - generic [ref=e4]:
-    - generic [ref=e5]: Planlayıcı
-    - textbox "Kullanıcı adı" [active] [ref=e14]
-    - textbox "Şifre" [ref=e19]
-    - button "Giriş yap" [disabled] [ref=e20]

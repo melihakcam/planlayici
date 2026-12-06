@@ -10,8 +10,12 @@ import timeGridPlugin from "@fullcalendar/timegrid";
 import { Check, GripVertical, Move, Sparkles, Timer, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import EventModal, { type EventDraft } from "@/components/EventModal";
+import { hepsiniGeriAl, planiGuncelleIstemci } from "@/components/planGuncelle";
 import { onChanged, toast } from "@/components/toast";
+import VardiyaEkle from "@/components/VardiyaEkle";
 import { addDays, api, fmtMinutes, fmtTime, toLocalInput, useApi, ymd } from "@/lib/client";
+import { isWorkTitle } from "@/lib/engine/place";
+import { banaDusenIs, oneriListesi, uykuVardiyaCakismasi, type Oneri, type OneriBlok, type SabitBlok } from "@/lib/plan-oneri";
 import { eventColor, PRIORITY_COLOR, PRIORITY_GOOGLE_COLOR, type CalendarRow, type EventRow, type Task } from "@/lib/types";
 
 function toFc(e: EventRow): EventInput {
@@ -29,9 +33,8 @@ function toFc(e: EventRow): EventInput {
   };
 }
 
-type Oneri = { key: string; kaynak: "yeniplan" | "yarin"; taskId: string; title: string; start: string; end: string; part?: string; reason?: string };
-type YeniPlan = { drops: string[]; creates: { taskId: string; title: string; start: string; end: string; part?: string; reason?: string }[] };
-type YarinPlan = { plannedAt: string | null; existing: unknown[]; planned: { taskId: string; title: string; start: string; end: string; part?: string; reason?: string }[] };
+type YeniPlan = { drops: string[]; creates: OneriBlok[] };
+type YarinPlan = { plannedAt: string | null; existing: unknown[]; planned: OneriBlok[] };
 type Sheet = { tur: "oneri"; oneri: Oneri } | { tur: "blok"; row: EventRow } | { tur: "tasi" | "sure"; row?: EventRow; oneri?: Oneri };
 
 const HIDDEN_KEY = "planlayici:hiddenCalendars";
@@ -56,6 +59,16 @@ export default function CalendarView() {
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const yeni = useApi<YeniPlan>("/api/yeniplan");
   const yarin = useApi<YarinPlan>("/api/yarin");
+  // Bugün ekranının plan bandındaki bekleyen yerleşim: takvimde aynı öneri blokları olarak görünür
+  const kuyruk = useApi<{ planned: OneriBlok[] }>("/api/kuyruk");
+  const who = useApi<{ me: string }>("/api/kullanicilar");
+  // Görünen günlerin uyku ve vardiya blokları: sürükleyip üstlerine bırakınca uyarı için
+  const [aralik, setAralik] = useState<{ from: string; gun: number } | null>(null);
+  const sabit = useApi<{ sabit: SabitBlok[] }>(aralik ? `/api/bugun?from=${aralik.from}&gun=${aralik.gun}` : null);
+  const sabitRef = useRef<SabitBlok[]>([]);
+  sabitRef.current = sabit.data?.sabit ?? [];
+  const satirlar = useRef<EventRow[]>([]);
+  const [vardiyaAcik, setVardiyaAcik] = useState(false);
   const [sayfa, setSayfa] = useState<Sheet | null>(null);
   const [duzen, setDuzen] = useState<Record<string, { start: string; end: string }>>({});
   const [alan, setAlan] = useState({ a: "", b: "" });
@@ -88,6 +101,8 @@ export default function CalendarView() {
     calendars.reload();
     yeni.reload();
     yarin.reload();
+    kuyruk.reload();
+    sabit.reload();
   };
   useEffect(() => onChanged(refetch));
 
@@ -106,12 +121,9 @@ export default function CalendarView() {
   }, [settings.data]);
 
   // Plana girmeyi bekleyen (onaysız) öneri blokları
-  const oneriler: Oneri[] = [
-    ...(yeni.data?.creates ?? []).map((c, i) => ({ ...c, key: `y${i}`, kaynak: "yeniplan" as const })),
-    ...(yarin.data && !yarin.data.plannedAt && yarin.data.existing.length === 0 ? yarin.data.planned : []).map((c, i) => ({ ...c, key: `r${i}`, kaynak: "yarin" as const })),
-  ].map((o) => ({ ...o, ...(duzen[`${o.kaynak}:${o.key}`] ?? {}) }));
+  const oneriler: Oneri[] = oneriListesi({ kuyruk: kuyruk.data, yeniplan: yeni.data, yarin: yarin.data }).map((o) => ({ ...o, ...(duzen[o.key] ?? {}) }));
   const oneriEvents: EventInput[] = oneriler.map((o) => ({
-    id: `oneri:${o.kaynak}:${o.key}`,
+    id: `oneri:${o.key}`,
     title: `Öneri · ${o.title}${o.part ? ` (${o.part})` : ""}`,
     start: o.start,
     end: o.end,
@@ -120,13 +132,34 @@ export default function CalendarView() {
     extendedProps: { oneri: o },
   }));
 
+  /** Uyku ya da vardiyaya denk gelen saat için uyarı metni */
+  const cakisma = (start: number, end: number, haric?: string) => {
+    const vardiyalar = satirlar.current
+      .filter((r) => !r.all_day && !r.task_id && isWorkTitle(r.title))
+      .map((r) => ({ id: r.id, start: r.start_ms, end: r.end_ms }));
+    const c = uykuVardiyaCakismasi(start, end, sabitRef.current, vardiyalar, haric);
+    return c ? (c.tur === "uyku" ? "Bu saat uyku saatine denk geliyor" : "Bu saat vardiyana denk geliyor") : null;
+  };
+
   const kabulEt = async (o: Oneri) => {
     setIsleniyor(true);
     try {
-      const kendi = oneriler.filter((x) => x.kaynak === o.kaynak).map((x) => ({ taskId: x.taskId, start: x.start, end: x.end, part: x.part, reason: x.reason }));
-      if (o.kaynak === "yeniplan") await api("/api/yeniplan", { body: { onayla: true, drops: yeni.data?.drops ?? [], creates: kendi } });
-      else await api("/api/yarin", { body: { onayla: true, creates: kendi } });
-      toast("Öneri plana alındı", "success");
+      const uyari = cakisma(Date.parse(o.start), Date.parse(o.end));
+      if (o.kaynak === "kuyruk") {
+        // Tek blok, gerekirse taşınan saatiyle; geri alınabilir
+        const r = await api<{ count: number; undoId?: string }>("/api/kuyruk", { body: { tek: o } });
+        if (!r.count) toast("Bu blok zaten plana alınmış", "info");
+        else
+          toast(uyari ? `Öneri plana alındı. ${uyari}.` : "Öneri plana alındı", uyari ? "error" : "success", {
+            duration: 12_000,
+            action: r.undoId ? { label: "Geri al", onClick: () => hepsiniGeriAl([r.undoId!], refetch) } : undefined,
+          });
+      } else {
+        const kendi = oneriler.filter((x) => x.kaynak === o.kaynak).map((x) => ({ taskId: x.taskId, start: x.start, end: x.end, part: x.part, reason: x.reason }));
+        if (o.kaynak === "yeniplan") await api("/api/yeniplan", { body: { onayla: true, drops: yeni.data?.drops ?? [], creates: kendi } });
+        else await api("/api/yarin", { body: { onayla: true, creates: kendi } });
+        toast(kendi.length > 1 ? `${kendi.length} öneri plana alındı` : "Öneri plana alındı", "success");
+      }
       setSayfa(null);
       setDuzen({});
       refetch();
@@ -138,21 +171,32 @@ export default function CalendarView() {
     }
   };
 
+  /** Bugün ekranındaki "Planı güncelle" ile aynı eylem */
+  const hepsiniGuncelle = async () => {
+    setIsleniyor(true);
+    await planiGuncelleIstemci(refetch);
+    setIsleniyor(false);
+    setSayfa(null);
+    setDuzen({});
+  };
+
   const zamanUygula = async () => {
     if (!sayfa || (sayfa.tur !== "tasi" && sayfa.tur !== "sure")) return;
     const bas = new Date(alan.a);
     const bit = new Date(alan.b);
     if (isNaN(bas.getTime()) || isNaN(bit.getTime()) || bit <= bas) return toast("Bitiş başlangıçtan sonra olmalı", "error");
     if (sayfa.oneri) {
-      setDuzen({ ...duzen, [`${sayfa.oneri.kaynak}:${sayfa.oneri.key}`]: { start: bas.toISOString(), end: bit.toISOString() } });
+      setDuzen({ ...duzen, [sayfa.oneri.key]: { start: bas.toISOString(), end: bit.toISOString() } });
       setSayfa({ tur: "oneri", oneri: { ...sayfa.oneri, start: bas.toISOString(), end: bit.toISOString() } });
       return;
     }
     setIsleniyor(true);
     try {
-      await api(`/api/events/${sayfa.row!.id}`, { method: "PATCH", body: { start: bas.toISOString(), end: bit.toISOString(), allDay: false } });
+      const row = sayfa.row!;
+      await api(`/api/events/${row.id}`, { method: "PATCH", body: { start: bas.toISOString(), end: bit.toISOString(), allDay: false } });
       setSayfa(null);
       refetch();
+      uyar(cakisma(bas.getTime(), bit.getTime(), row.id), () => api(`/api/events/${row.id}`, { method: "PATCH", body: { start: row.start, end: row.end, allDay: false } }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -181,12 +225,33 @@ export default function CalendarView() {
   };
 
   // Takvimde süresinin tamamı ayrılmamış işler (parçalı işlerde kalan kısım)
+  // Yalnızca kullanıcının kendi planına giren işler: başkasına atanmış ortak iş bu takvime blok olarak yazılmaz
   const unscheduled = (tasks.data ?? [])
-    .filter((t) => t.status === "todo" && !t.parent_id && (t.scheduled_min ?? 0) < t.duration_min)
+    .filter((t) => t.status === "todo" && !t.parent_id && (t.scheduled_min ?? 0) < t.duration_min && banaDusenIs(t, who.data?.me))
     .map((t) => ({ ...t, left: t.duration_min - (t.scheduled_min ?? 0) }));
+
+  /** Uyku ya da vardiyanın üstüne bırakılınca uyarır; "Geri al" değişikliği geri çevirir. */
+  const uyar = (metin: string | null, geriAl: () => Promise<unknown>) => {
+    if (!metin) return;
+    toast(`${metin}. Yine de bıraktım.`, "error", {
+      duration: 12_000,
+      action: {
+        label: "Geri al",
+        onClick: async () => {
+          try {
+            await geriAl();
+          } catch (e) {
+            toast((e as Error).message, "error");
+          }
+          refetch();
+        },
+      },
+    });
+  };
 
   const move = async (info: EventDropArg | EventResizeDoneArg) => {
     const ev = info.event;
+    const eski = info.oldEvent;
     const allDay = ev.allDay;
     const start = allDay ? ymd(ev.start!) : ev.start!.toISOString();
     const end = allDay
@@ -197,7 +262,13 @@ export default function CalendarView() {
     } catch (e) {
       info.revert();
       toast((e as Error).message, "error");
+      return;
     }
+    if (allDay || !eski.start) return;
+    const eskiBitis = eski.end ?? new Date(eski.start.getTime() + 3_600_000);
+    uyar(cakisma(Date.parse(start), Date.parse(end), ev.id), async () => {
+      await api(`/api/events/${ev.id}`, { method: "PATCH", body: { start: eski.start!.toISOString(), end: eskiBitis.toISOString(), allDay: false } });
+    });
   };
 
   const plan = async () => {
@@ -225,9 +296,15 @@ export default function CalendarView() {
   return (
     <div className="flex flex-col gap-4 lg:flex-row">
       <div className="card min-w-0 flex-1 p-2 sm:p-4">
-        <button className="btn-primary mb-2 w-full lg:hidden" onClick={plan} disabled={planning || unscheduled.length === 0}>
-          <Sparkles size={16} /> {planning ? "Planlanıyor…" : "Akıllı planla"}
-        </button>
+        <div className="mb-2 flex gap-2 lg:hidden">
+          <button className="btn-primary min-h-11 flex-1" onClick={plan} disabled={planning || unscheduled.length === 0}>
+            <Sparkles size={16} /> {planning ? "Planlanıyor…" : "Akıllı planla"}
+          </button>
+          <button type="button" className="btn-ghost min-h-11 shrink-0" aria-expanded={vardiyaAcik} onClick={() => setVardiyaAcik(!vardiyaAcik)}>
+            {vardiyaAcik ? "Vazgeç" : "+ Vardiya"}
+          </button>
+        </div>
+        {vardiyaAcik && <VardiyaEkle className="mb-2 lg:hidden" onEklendi={() => setVardiyaAcik(false)} />}
         <FullCalendar
           ref={cal}
           plugins={[dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin]}
@@ -245,6 +322,11 @@ export default function CalendarView() {
           slotMaxTime="24:00:00"
           snapDuration="00:05:00"
           allDayText="Tüm gün"
+          datesSet={(info) => {
+            const from = ymd(info.start);
+            const gun = Math.max(1, Math.round((info.end.getTime() - info.start.getTime()) / 864e5));
+            setAralik((a) => (a && a.from === from && a.gun === gun ? a : { from, gun }));
+          }}
           views={{ timeGridThreeDay: { type: "timeGrid", duration: { days: 3 }, buttonText: "3 gün" } }}
           nowIndicator
           editable={!mobile}
@@ -281,9 +363,11 @@ export default function CalendarView() {
           eventSources={[
             {
               events: async (info: { start: Date; end: Date }) =>
-                (await api<EventRow[]>(`/api/events?start=${info.start.toISOString()}&end=${info.end.toISOString()}`))
-                  .filter((e) => !hiddenRef.current.has(e.calendar_id))
-                  .map(toFc),
+                {
+                  const rows = await api<EventRow[]>(`/api/events?start=${info.start.toISOString()}&end=${info.end.toISOString()}`);
+                  satirlar.current = rows;
+                  return rows.filter((e) => !hiddenRef.current.has(e.calendar_id)).map(toFc);
+                },
             },
             { events: oneriEvents },
           ]}
@@ -307,7 +391,7 @@ export default function CalendarView() {
             const minutes = Number(el.dataset.duration) || 30;
             const start = info.date;
             try {
-              await api("/api/events", {
+              const yeniBlok = await api<EventRow>("/api/events", {
                 body: {
                   title: el.dataset.title,
                   allDay: info.allDay,
@@ -318,6 +402,7 @@ export default function CalendarView() {
                 },
               });
               refetch();
+              if (!info.allDay) uyar(cakisma(start.getTime(), start.getTime() + minutes * 60_000), () => api(`/api/events/${yeniBlok.id}`, { method: "DELETE" }));
             } catch (e) {
               toast((e as Error).message, "error");
             }
@@ -355,7 +440,7 @@ export default function CalendarView() {
         <button className="btn-primary mb-3 w-full" onClick={plan} disabled={planning || unscheduled.length === 0}>
           <Sparkles size={16} /> {planning ? "Planlanıyor…" : "Akıllı planla"}
         </button>
-        <div ref={taskBox} className="max-h-[60vh] space-y-2 overflow-y-auto">
+        <div ref={taskBox} className="max-h-[50vh] space-y-2 overflow-y-auto">
           {panelIsleri.length === 0 && <p className="muted py-4 text-center text-sm">Hepsi planlandı</p>}
           {panelIsleri.map((t) => (
             <div
@@ -373,6 +458,10 @@ export default function CalendarView() {
             </div>
           ))}
         </div>
+        <div className="mt-4 border-t border-theme pt-4">
+          <h2 className="mb-2 font-semibold">Vardiya ekle</h2>
+          <VardiyaEkle />
+        </div>
       </aside>
 
       {sayfa && (
@@ -385,12 +474,22 @@ export default function CalendarView() {
                   Öneri · {fmtTime(sayfa.oneri.start)}–{fmtTime(sayfa.oneri.end)} · henüz plana girmedi
                 </p>
                 {sayfa.oneri.reason && <p className="muted text-xs">Neden: {sayfa.oneri.reason}</p>}
+                {sayfa.oneri.kaynak !== "yarin" && (
+                  <p className="muted text-sm">
+                    {sayfa.oneri.kaynak === "kuyruk" ? "Kabul et yalnızca bu bloğu ekler." : "Kabul et kayan işlerin tüm yeni yerlerini birlikte uygular."}
+                  </p>
+                )}
                 <button className="btn-primary min-h-11 w-full" disabled={isleniyor} onClick={() => kabulEt(sayfa.oneri)}>
                   <Check size={16} /> Kabul et
                 </button>
                 <button className="btn-ghost min-h-11 w-full" onClick={() => zamanAc("tasi", undefined, sayfa.oneri)}>
                   <Move size={16} /> Taşı
                 </button>
+                {sayfa.oneri.kaynak !== "yarin" && (
+                  <button className="btn-ghost min-h-11 w-full" disabled={isleniyor} onClick={hepsiniGuncelle}>
+                    <Sparkles size={16} /> Planı güncelle (hepsi)
+                  </button>
+                )}
               </>
             )}
             {sayfa.tur === "blok" && (

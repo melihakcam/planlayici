@@ -32,3 +32,13 @@ test("plan bandı özeti tek cümle, yapılacak yoksa boş", () => {
   assert.equal(planBandiOzeti(bos), "");
   assert.equal(planBandiOzeti({ ...bos, kayan: 3, bekleyenBlok: 24, hedefAcigi: 5 }), "3 iş kaydı, 24 blok bekliyor, hedefte 5 oturum açık");
 });
+
+test("kayan ya da sığmayan iş varken de rahat denmez", () => {
+  assert.equal(riskHesapla({ ...temel, kayan: 2 }).seviye, "sikisik");
+  assert.match(riskHesapla({ ...temel, kayan: 2 }).metin, /2 iş kaydı/);
+  assert.equal(riskHesapla({ ...temel, sigmayan: 1 }).seviye, "sikisik");
+  // Tek gecikmiş iş ve bekleyen blok birlikte: sıkışık, ikisi de metinde
+  const r = riskHesapla({ ...temel, gecikmis: 1, bekleyenBlok: 3 });
+  assert.equal(r.seviye, "sikisik");
+  assert.match(r.metin, /1 gecikmiş iş · 3 blok/);
+});

@@ -49,6 +49,29 @@ async function apply(): Promise<{ count: number; undoId: string | undefined; unp
   return { count: r.ids.length, undoId: r.ids.length ? await saveUndo(snap) : undefined, unplanned: p.unplanned };
 }
 
+/**
+ * Takvimde tek bir öneri bloğunu kabul eder (gerekirse kullanıcının taşıdığı saatle). Yalnızca kuyruktaki,
+ * kullanıcıya düşen bir iş için yazılır; geri alma kaydı tutulur.
+ */
+export async function applyOne(c: { taskId: string; start: string; end: string; part?: string; reason?: string }) {
+  const s0 = Date.parse(c.start);
+  const e0 = Date.parse(c.end);
+  if (!Number.isFinite(s0) || !Number.isFinite(e0) || e0 - s0 < 5 * 60_000) throw new Error("Geçersiz saat");
+  if (!(await queueIds()).includes(String(c.taskId))) throw new Error("Bu iş artık plana girmeyi beklemiyor; sayfayı yenile");
+  let out: { count: number; undoId: string | undefined } = { count: 0, undoId: undefined };
+  await tryLock(QUEUE_LOCK, async () => {
+    // Aynı öneri iki kez kabul edilirse ikinci blok yazılmaz
+    const var_ = await all("SELECT 1 FROM events WHERE user_id = @me AND deleted = 0 AND task_id = ? AND start_ms = ?", [String(c.taskId), s0]);
+    if (var_.length) return;
+    const s = await getSettings();
+    const r = await placeBlocks([{ taskId: String(c.taskId), start: s0, end: e0, part: c.part, reason: c.reason }], s.reminderMin);
+    const snap = emptySnapshot("kuyruk", "1 blok plana eklendi");
+    snap.created = r.ids;
+    out = { count: r.ids.length, undoId: r.ids.length ? await saveUndo(snap) : undefined };
+  });
+  return out;
+}
+
 /** Bugün ekranı: bekleyen yerleşim ve haftalık hedef açığı. */
 export async function queueState() {
   const [proposal, goals] = await Promise.all([queueProposal(), distributeWeek({ dryRun: true })]);

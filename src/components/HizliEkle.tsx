@@ -6,6 +6,7 @@ import SesleYaz from "@/components/SesleYaz";
 import { capture } from "@/lib/capture";
 import { addDays, api, fmtMinutes, parseYmd, relDay, useApi, ymd } from "@/lib/client";
 import { geriyeDagit, oturumSureleri } from "@/lib/engine/geriye";
+import { kisiEtiketi, kisiSonucu, listeCozumle, type KisiSecimi } from "@/lib/ekle-duzelt";
 import { anla } from "@/lib/hizli";
 import type { LinkInfo } from "@/lib/oneri";
 import type { Project, Task } from "@/lib/types";
@@ -40,6 +41,7 @@ export default function HizliEkle({ acik, onKapat, etkinlik, on }: { acik: boole
   const [listeOv, setListeOv] = useState<string | null | undefined>(undefined);
   const [tekrarOv, setTekrarOv] = useState<"daily" | "weekly" | "monthly" | null | undefined>(undefined);
   const [ortak, setOrtak] = useState(false);
+  const [kisiOv, setKisiOv] = useState<KisiSecimi | undefined>(undefined);
 
   useEffect(() => {
     if (!acik || !on) return;
@@ -88,10 +90,12 @@ export default function HizliEkle({ acik, onKapat, etkinlik, on }: { acik: boole
     }));
   }, [a.kind, a.date, sure, bolum]);
 
+  const kisi = kisiSonucu(kisiOv, ortak, a0.assignee);
   const listeAdi = listeler.data?.find((p) => p.id === proje)?.name ?? proje;
-  const cipler: AnlasilanCipi[] = tamMetin.trim() || ortak || saatOv !== undefined || tarihOv !== undefined
+  const cipler: AnlasilanCipi[] = tamMetin.trim() || ortak || kisiOv !== undefined || saatOv !== undefined || tarihOv !== undefined
     ? [
-        { id: "tur", tur: "tur", etiket: TUR_AD[tur] },
+        // Son günlü türler tarih olmadan sıradan görev olarak kaydedilir; etiket bunu söyler
+        { id: "tur", tur: "tur", etiket: tur !== "gorev" && tur !== "etkinlik" && !kind ? `${TUR_AD[tur]} · tarih seç` : TUR_AD[tur] },
         a.date
           ? { id: "tarih", tur: "tarih", etiket: `${a.kind ? "Son gün " : ""}${relDay(a.date)}` }
           : { id: "tarih", tur: "tarih", etiket: "Tarih", bos: true },
@@ -100,7 +104,7 @@ export default function HizliEkle({ acik, onKapat, etkinlik, on }: { acik: boole
         a.priority && a.priority < 4 ? { id: "oncelik", tur: "oncelik", etiket: `Öncelik ${a.priority}` } : { id: "oncelik", tur: "oncelik", etiket: "Öncelik", bos: true },
         a.project ? { id: "liste", tur: "liste", etiket: listeAdi ?? a.project } : { id: "liste", tur: "liste", etiket: "Liste", bos: true },
         a.repeat ? { id: "tekrar", tur: "tekrar", etiket: TEKRAR_AD[a.repeat] } : { id: "tekrar", tur: "tekrar", etiket: "Tekrar", bos: true },
-        { id: "kisi", tur: "kisi" as const, etiket: ortak ? "Ortak" : (a.assignee ?? "Benim") },
+        { id: "kisi", tur: "kisi" as const, etiket: kisiEtiketi(kisi) },
         ...(oturumlar.length ? [{ id: "oturum", tur: "oturum" as const, etiket: `${oturumlar.length} oturum` }] : []),
       ]
     : [];
@@ -141,7 +145,7 @@ export default function HizliEkle({ acik, onKapat, etkinlik, on }: { acik: boole
     ) : secili === "tekrar" ? (
       secenekler(a.repeat ?? "", [{ d: "", ad: "Yok" }, { d: "daily", ad: "Her gün" }, { d: "weekly", ad: "Her hafta" }, { d: "monthly", ad: "Her ay" }], (d: string) => setTekrarOv(d === "" ? null : (d as "daily"))) 
     ) : secili === "kisi" ? (
-      secenekler(ortak ? "ortak" : "benim", [{ d: "benim", ad: "Benim" }, { d: "ortak", ad: "Ortak" }], (d: string) => setOrtak(d === "ortak"))
+      secenekler(kisi.ortak ? "ortak" : "benim", [{ d: "benim", ad: "Benim" }, { d: "ortak", ad: "Ortak" }], (d: KisiSecimi) => setKisiOv(d))
     ) : null;
 
   const bitir = (mesaj: string) => {
@@ -160,6 +164,7 @@ export default function HizliEkle({ acik, onKapat, etkinlik, on }: { acik: boole
     setListeOv(undefined);
     setTekrarOv(undefined);
     setOrtak(false);
+    setKisiOv(undefined);
     emitChanged();
     onKapat();
   };
@@ -177,19 +182,15 @@ export default function HizliEkle({ acik, onKapat, etkinlik, on }: { acik: boole
 
   const gorevEkle = (planla: boolean) =>
     calistir(async () => {
+      // Etikette görünen liste ve kişi gönderilir (seçicideki listeler fikir listelerini de içerir)
       let projectId: string | null = null;
-      if (a.project) {
-        const list = await api<Project[]>("/api/projects");
-        projectId =
-          list.find((x) => x.id === a.project)?.id ??
-          list.find((x) => tr(x.name) === tr(a.project!))?.id ??
-          (await api<Project>("/api/projects", { body: { name: a.project, color: "#6366f1" } })).id;
-      }
-      if (ortak && !projectId) projectId = (listeler.data ?? []).find((x) => x.shared)?.id ?? null;
-      let assignee: string | null = a.assignee === "ikimiz" || ortak ? "ikimiz" : null;
-      if (a.assignee && !assignee) {
+      const liste = listeCozumle(await api<Project[]>("/api/projects?fikirler=1"), a.project);
+      if (liste) projectId = "id" in liste ? liste.id : (await api<Project>("/api/projects", { body: { name: liste.yeniAd, color: "#6366f1" } })).id;
+      if (kisi.ortak && !projectId) projectId = (listeler.data ?? []).find((x) => x.shared)?.id ?? null;
+      let assignee: string | null = kisi.ortak ? "ikimiz" : null;
+      if (kisi.ad) {
         const who = await api<{ users: User[] }>("/api/kullanicilar");
-        assignee = who.users.find((u) => tr(u.display_name) === tr(a.assignee!) || tr(u.username) === tr(a.assignee!))?.id ?? null;
+        assignee = who.users.find((u) => tr(u.display_name) === tr(kisi.ad!) || tr(u.username) === tr(kisi.ad!))?.id ?? null;
       }
       const task = await api<Task>("/api/tasks", {
         body: {

@@ -602,10 +602,10 @@ const GRACE_MS = 10 * MIN;
  */
 export async function applyCatchUp(
   input: CatchUpPayload,
-  opts: { minAgeMs?: number; undo?: boolean } = {},
+  opts: { minAgeMs?: number; undo?: boolean; skipHeld?: boolean } = {},
 ): Promise<{ planned: PlannedBlock[]; moved: number; undoId?: string; label?: string }> {
   const now = Date.now();
-  const { missed, taskIds } = await findSlipped(opts.minAgeMs ?? 0, Boolean(opts.undo));
+  const { missed, taskIds } = await findSlipped(opts.minAgeMs ?? 0, opts.skipHeld ?? Boolean(opts.undo));
   const drops = [...new Set(input.drops ?? [])].sort();
   const open = missed.filter((m) => !m.hasOutcome);
   const freshDrops = open.map((m) => m.eventId).sort();

@@ -3,7 +3,6 @@
 import { BarChart3, CalendarRange, ChevronRight, Clock, Flame, LogOut, Plug, Settings } from "lucide-react";
 import Link from "next/link";
 import { clearQueue, flushQueue } from "@/lib/capture";
-import IlkKurulum from "@/components/IlkKurulum";
 import SeriRozeti from "@/components/SeriRozeti";
 import TwinCard from "@/components/TwinCard";
 
@@ -46,7 +45,6 @@ export default function BenPage() {
           ))}
         </nav>
       ))}
-      <IlkKurulum />
       <button onClick={cikis} className="card flex min-h-12 w-full items-center gap-3 py-1 text-left">
         <LogOut size={18} className="text-brand-600" aria-hidden />
         <span className="flex-1">Çıkış</span>

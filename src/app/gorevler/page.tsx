@@ -8,6 +8,7 @@ import OrtakBosZaman from "@/components/OrtakBosZaman";
 import QuickAdd from "@/components/QuickAdd";
 import TaskItem from "@/components/TaskItem";
 import { AnimatePresence, ListItem } from "@/components/motion";
+import { planiGuncelleIstemci } from "@/components/planGuncelle";
 import { emitChanged, onChanged, toast } from "@/components/toast";
 import { addDays, api, relDay, useApi, ymd } from "@/lib/client";
 import { PRIORITY_COLOR, PRIORITY_LABEL, TIME_PREFS, type Project, type Task } from "@/lib/types";
@@ -116,8 +117,15 @@ export default function TasksPage() {
     }
   };
 
-  // Parça A'nın plan güncelleme uç noktası hazır olunca yalnızca bu adres değişir
-  const planla = async (body: Record<string, unknown> = { replan: true }) => {
+  // Bugün ekranındaki plan bandıyla aynı eylem: aynı uç nokta, aynı "Planı güncelledim · Geri al" bildirimi
+  const planiGuncelle = async () => {
+    setPlanning(true);
+    await planiGuncelleIstemci(() => tasks.reload());
+    setPlanning(false);
+  };
+
+  /** Seçili işleri boş zamana yerleştirir (gecikmiş işler için) */
+  const planla = async (body: Record<string, unknown>) => {
     setPlanning(true);
     try {
       const r = await api<{ planned: { late: boolean }[]; unplanned: unknown[] }>("/api/schedule", { body });
@@ -184,7 +192,7 @@ export default function TasksPage() {
               </button>
             ))}
           </div>
-          <button className="btn-primary ml-auto min-h-11" onClick={() => planla()} disabled={planning} title="Gelecekteki otomatik blokları silip yeniden dağıtır">
+          <button className="btn-primary ml-auto min-h-11" onClick={planiGuncelle} disabled={planning} title="Kaymaları uygular, bekleyen işleri yerleştirir, hedefleri dağıtır">
             <Sparkles size={16} /> {planning ? "Güncelleniyor…" : "Planı güncelle"}
           </button>
         </header>

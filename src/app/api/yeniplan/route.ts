@@ -5,10 +5,13 @@ import { applyCatchUp, catchUpProposal, ProposalChanged, type CatchUpPayload } f
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Kayan işler için yeniden plan önerisi (silinecek ve eklenecek bloklarıyla). Hiçbir şeyi değiştirmez. */
+/**
+ * Kayan işler için yeniden plan önerisi (silinecek ve eklenecek bloklarıyla). Hiçbir şeyi değiştirmez.
+ * "Bunu taşıma" denen ya da geri alınıp yerine konan bloklar öneriye girmez; "Planı güncelle" de onlara dokunmaz.
+ */
 export const GET = route(async () => {
   await syncNow().catch(() => {});
-  return json(await catchUpProposal());
+  return json(await catchUpProposal(0, true));
 });
 
 /**
@@ -21,9 +24,9 @@ export const POST = route(async (req) => {
   if (!Array.isArray(b.drops) || !Array.isArray(b.creates)) return json({ error: "Öneri eksik; sayfayı yenileyip tekrar dene" }, 400);
   await syncNow().catch(() => {});
   try {
-    return json(await applyCatchUp({ drops: b.drops.map(String), creates: b.creates }));
+    return json(await applyCatchUp({ drops: b.drops.map(String), creates: b.creates }, { skipHeld: true }));
   } catch (e) {
-    if (e instanceof ProposalChanged) return json({ error: e.message, proposal: await catchUpProposal() }, 409);
+    if (e instanceof ProposalChanged) return json({ error: e.message, proposal: await catchUpProposal(0, true) }, 409);
     throw e;
   }
 });

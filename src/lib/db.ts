@@ -565,6 +565,7 @@ async function pgliteDriver(): Promise<Driver> {
   const dir = path.join(process.cwd(), "data", "pglite");
   fs.mkdirSync(dir, { recursive: true });
   const db = new PGlite(dir, { parsers: { [types.INT8]: (v: string) => Number(v) } });
+  const tutulan = new Set<number>();
   const self: Driver = {
     async query({ text, params }) {
       const r = await db.query<Row>(text, params);
@@ -578,10 +579,17 @@ async function pgliteDriver(): Promise<Driver> {
     async exec(text) {
       await db.exec(text);
     },
-    // PGlite tek süreçte çalışır; kilit gerekmez.
+    // PGlite tek süreçte çalışır; geçişler için kilit gerekmez. tryLock yine de süreç içinde tutulur: aynı anda
+    // gelen iki istek (ör. düğme ile zamanlayıcı) await aralarında iç içe geçip blokları iki kez yazmasın.
     locked: (fn) => fn(self),
-    tryLock: async (_key, fn) => {
-      await fn();
+    tryLock: async (key, fn) => {
+      if (tutulan.has(key)) return false;
+      tutulan.add(key);
+      try {
+        await fn();
+      } finally {
+        tutulan.delete(key);
+      }
       return true;
     },
   };

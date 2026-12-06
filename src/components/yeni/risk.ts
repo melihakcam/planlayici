@@ -7,6 +7,10 @@ export type RiskGirdisi = {
   bekleyenBlok: number;
   /** Son tarihine yetişmeyen işler */
   yetismeyen: number;
+  /** Kayan (yapılmadan geçen) ve yeniden planlanmayı bekleyen işler */
+  kayan?: number;
+  /** Plana girmeyi bekleyip boş yer bulamayan işler */
+  sigmayan?: number;
   /** Bugünün kalan kapasite durumu */
   kapasite?: "ok" | "dolu" | "asiri";
   kapasiteMesaji?: string;
@@ -28,11 +32,15 @@ export function riskHesapla(g: RiskGirdisi): { seviye: RiskSeviyesi; metin: stri
     if (g.kapasite === "asiri") parcalar.push(g.kapasiteMesaji ?? "Bugün kapasiteyi aşıyor");
     return { seviye: "yetismez", metin: parcalar.join(" · ") };
   }
-  const sikisik = g.gecikmis > 0 || g.bekleyenBlok > 0 || g.kapasite === "dolu" || g.bosDakika < 30;
+  const kayan = g.kayan ?? 0;
+  const sigmayan = g.sigmayan ?? 0;
+  const sikisik = g.gecikmis > 0 || g.bekleyenBlok > 0 || kayan > 0 || sigmayan > 0 || g.kapasite === "dolu" || g.bosDakika < 30;
   if (sikisik) {
     const parcalar: string[] = [];
     if (g.gecikmis > 0) parcalar.push(`${g.gecikmis} gecikmiş iş`);
     if (g.bekleyenBlok > 0) parcalar.push(`${g.bekleyenBlok} blok plana girmeyi bekliyor`);
+    if (kayan > 0) parcalar.push(`${kayan} iş kaydı`);
+    if (sigmayan > 0) parcalar.push(`${sigmayan} iş plana sığmadı`);
     if (g.kapasite === "dolu") parcalar.push(g.kapasiteMesaji ?? "Bugün dolu");
     if (!parcalar.length) parcalar.push(`Kalan boş süre ${g.bosMetin}`);
     return { seviye: "sikisik", metin: parcalar.join(" · ") };

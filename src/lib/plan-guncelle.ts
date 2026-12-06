@@ -1,8 +1,9 @@
-import { run } from "./db";
+import { me, run } from "./db";
 import { syncNow } from "./events";
 import { applyQueue } from "./kuyruk";
 import { applyCatchUp, catchUpProposal, ProposalChanged } from "./scheduler";
 import { distributeWeek } from "./sessions";
+import { tekSeferlik } from "./tek-sefer";
 import { applyShift, PlanChanged } from "./yarin";
 
 export type PlanGuncelleSonuc = {
@@ -13,13 +14,24 @@ export type PlanGuncelleSonuc = {
   sigmayan: number;
   /** Geri almak için kayıt numaraları (uygulanma sırasıyla) */
   undoIds: string[];
+  /** Aynı kullanıcının önceki güncellemesi hâlâ sürüyordu; bu çağrı hiçbir şey yapmadı */
+  mesgul?: boolean;
 };
+
+const g = globalThis as typeof globalThis & { __planGuncelleKilit?: ReturnType<typeof tekSeferlik> };
+const kilit = (g.__planGuncelleKilit ??= tekSeferlik());
 
 /**
  * Tek planlama eylemi, sırayla: kaymaları uygula (uyanma saatine kaydırma, kayan işlerin yeniden planı),
  * plana girmeyi bekleyen blokları yerleştir, haftalık hedef açığını dağıt. Her adımın geri alma kaydı tutulur.
  */
 export async function planiGuncelle(now = Date.now()): Promise<PlanGuncelleSonuc> {
+  // Çift basma: ikinci istek ilki bitmeden aynı blokları bir daha yazmasın
+  const r = await kilit(me(), () => guncelle(now));
+  return r.ok ? r.deger : { kaydirilan: 0, yenidenPlanlanan: 0, eklenen: 0, hedefOturum: 0, sigmayan: 0, undoIds: [], mesgul: true };
+}
+
+async function guncelle(now: number): Promise<PlanGuncelleSonuc> {
   const out: PlanGuncelleSonuc = { kaydirilan: 0, yenidenPlanlanan: 0, eklenen: 0, hedefOturum: 0, sigmayan: 0, undoIds: [] };
   await syncNow().catch(() => {});
 
@@ -48,8 +60,8 @@ export async function planiGuncelle(now = Date.now()): Promise<PlanGuncelleSonuc
   out.sigmayan += q.unplanned.length;
   if (q.undoId) out.undoIds.push(q.undoId);
 
-  const d = await distributeWeek();
-  out.hedefOturum = d.placed.length;
+  // Hedef oturumları yalnızca açık varsa yeniden dağıtılır: her basışta yerleri değişmesin, sayılan yalnızca yeni oturumlar
+  if ((await distributeWeek({ dryRun: true })).gap > 0) out.hedefOturum = Math.max(0, (await distributeWeek()).gap);
   return out;
 }
 

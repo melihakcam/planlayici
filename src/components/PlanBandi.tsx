@@ -8,6 +8,7 @@ import type { Task } from "@/lib/types";
 import type { Kuyruk } from "./PlanKuyrugu";
 import RiskSecenekleri from "./RiskSecenekleri";
 import { planBandiOzeti } from "./yeni/risk";
+import { planiGuncelleIstemci } from "./planGuncelle";
 import { emitChanged, toast } from "./toast";
 
 export type YenidenPlan = {
@@ -16,7 +17,6 @@ export type YenidenPlan = {
   items: { taskId: string; title: string; from: number[]; to: { start: string; end: string }[]; unplacedMin: number; reason?: string; eventIds?: string[] }[];
 };
 export type Kaydirma = { moves: { id: string; title: string; fromStart: number; toStart: number; toEnd: number }[]; unfit: { id: string; title: string; reason: string; suggestedDate?: string }[] };
-type Sonuc = { kaydirilan: number; yenidenPlanlanan: number; eklenen: number; hedefOturum: number; sigmayan: number; undoIds: string[] };
 
 type Props = {
   gecikmis: Task[];
@@ -26,28 +26,6 @@ type Props = {
   yetismeyenGorev?: Task;
   onDone: () => void;
 };
-
-/** Yapılan her adımın geri alma kaydı, uygulanma sırasının tersiyle geri alınır. */
-async function hepsiniGeriAl(ids: string[], onDone: () => void) {
-  try {
-    for (const id of [...ids].reverse()) await api("/api/geri", { body: { id } });
-    toast("Geri alındı", "success");
-  } catch (e) {
-    toast((e as Error).message, "error");
-  }
-  emitChanged();
-  onDone();
-}
-
-function ozetMetni(r: Sonuc) {
-  const p: string[] = [];
-  if (r.kaydirilan) p.push(`${r.kaydirilan} blok kaydırıldı`);
-  if (r.yenidenPlanlanan) p.push(`${r.yenidenPlanlanan} iş yeniden planlandı`);
-  if (r.eklenen) p.push(`${r.eklenen} blok plana girdi`);
-  if (r.hedefOturum) p.push(`hedefler için ${r.hedefOturum} oturum dağıtıldı`);
-  if (r.sigmayan) p.push(`${r.sigmayan} iş sığmadı`);
-  return p;
-}
 
 /**
  * Tek planlama kartı: gecikmiş işler, kayan işler, bekleyen bloklar, hedef açığı ve yetişmeyen işler tek özette;
@@ -69,22 +47,8 @@ export default function PlanBandi({ gecikmis, kuyruk, yeniplan, kaydirma, yetism
 
   const guncelle = async () => {
     setBusy(true);
-    try {
-      const r = await api<Sonuc>("/api/plan-guncelle", { body: {} });
-      const p = ozetMetni(r);
-      if (!p.length) toast("Plan zaten güncel", "info");
-      else
-        toast(`Planı güncelledim: ${p.join(", ")}`, "success", {
-          duration: 12_000,
-          action: r.undoIds.length ? { label: "Geri al", onClick: () => hepsiniGeriAl(r.undoIds, onDone) } : undefined,
-        });
-      emitChanged();
-      onDone();
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      setBusy(false);
-    }
+    await planiGuncelleIstemci(onDone);
+    setBusy(false);
   };
 
   const tut = async (eventIds: string[], ok: string) => {

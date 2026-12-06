@@ -21,12 +21,12 @@ export const POST = route(async (req) => {
   if (b.catchUp && b.apply) {
     if (!Array.isArray(b.drops) || !Array.isArray(b.creates)) return json({ error: "Öneri eksik; yeniden iste" }, 400);
     try {
-      return json(await applyCatchUp({ drops: b.drops.map(String), creates: b.creates }));
+      return json(await applyCatchUp({ drops: b.drops.map(String), creates: b.creates }, { skipHeld: true }));
     } catch (e) {
-      if (e instanceof ProposalChanged) return json({ error: e.message, proposal: await catchUpProposal() }, 409);
+      if (e instanceof ProposalChanged) return json({ error: e.message, proposal: await catchUpProposal(0, true) }, 409);
       throw e;
     }
   }
-  if (b.catchUp) return json(await catchUpProposal());
+  if (b.catchUp) return json(await catchUpProposal(0, true));
   return json(await autoPlan(b));
 });

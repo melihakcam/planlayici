@@ -12,6 +12,8 @@ import UndoCard from "@/components/UndoCard";
 import PlanBandi, { type Kaydirma, type YenidenPlan } from "@/components/PlanBandi";
 import TaskItem from "@/components/TaskItem";
 import PlanKuyrugu, { type Bosluk, type Kuyruk } from "@/components/PlanKuyrugu";
+import ProgramHatirlatma from "@/components/ProgramHatirlatma";
+import VardiyaEkle from "@/components/VardiyaEkle";
 import { hedefYuzdesi } from "@/components/yeni/zaman";
 import GunHalkasi from "@/components/yeni/GunHalkasi";
 import RiskRozeti from "@/components/yeni/RiskRozeti";
@@ -28,6 +30,7 @@ import { celebrateOncePerDay } from "@/lib/kutlama";
 import type { Progress } from "@/lib/progress";
 import { emitChanged, onChanged, toast } from "@/components/toast";
 import { addDays, api, fmtMinutes, fmtTime, useApi, ymd } from "@/lib/client";
+import { oneriListesi } from "@/lib/plan-oneri";
 import { eventColor, type EventRow, type Habit, type ProjectStats, type Task } from "@/lib/types";
 
 /** Katlanan bölüm ilk açılışta yüklenir. */
@@ -69,6 +72,7 @@ function TodayPage() {
   const [modal, setModal] = useState<{ event?: EventRow | null; draft?: EventDraft | null } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [detay, setDetay] = useState(false);
+  const [vardiyaAcik, setVardiyaAcik] = useState(false);
 
   const reloadAll = () => {
     events.reload();
@@ -144,8 +148,9 @@ function TodayPage() {
       .filter((x) => !timed.some((e) => e.start_ms === x.start && e.end_ms === x.end))
       .map((x) => ({ id: `sabit:${x.tur}:${x.start}`, baslangic: new Date(x.start), bitis: new Date(x.end), tur: x.tur, baslik: x.baslik, sabit: true })),
   ];
-  // Onay bekleyen bloklar (bekleyen yerleşim ve yeniden plan) halkada ve nehirde öneri olarak görünür
-  const oneriler = [...(kuyruk.data?.planned ?? []), ...(yeniplan.data?.creates ?? [])]
+  // Onay bekleyen bloklar (bekleyen yerleşim ve yeniden plan) halkada ve nehirde öneri olarak görünür; takvimdeki
+  // öneri bloklarıyla aynı liste
+  const oneriler = oneriListesi({ kuyruk: kuyruk.data, yeniplan: yeniplan.data })
     .filter((p) => ymd(new Date(p.start)) === today)
     .map((p) => {
       const t = tasks.data?.find((x) => x.id === p.taskId);
@@ -171,10 +176,14 @@ function TodayPage() {
   const gecikmis = (tasks.data ?? []).filter((t) => t.status === "todo" && !t.parent_id && t.due && t.due < today);
   const risky = kuyruk.data?.unplanned.filter((u) => u.risk) ?? [];
   const riskTask = tasks.data?.find((t) => t.id === risky[0]?.taskId);
+  // Veriler gelmeden rozet "rahat" demesin
+  const riskHazir = Boolean(tasks.data && kuyruk.data && kapasite.data && free.data && (missed === 0 || yeniplan.data));
   const { seviye: level, metin: riskText } = riskHesapla({
     gecikmis: gecikmis.length,
-    bekleyenBlok: (kuyruk.data?.planned.length ?? 0) + (yeniplan.data?.creates.length ?? 0),
+    bekleyenBlok: oneriListesi({ kuyruk: kuyruk.data, yeniplan: yeniplan.data }).length,
     yetismeyen: risky.length,
+    kayan: yeniplan.data?.items.length ?? 0,
+    sigmayan: (kuyruk.data?.unplanned.length ?? 0) - risky.length,
     kapasite: kapasite.data?.capacity.level,
     kapasiteMesaji: kapasite.data?.capacity.messages[0],
     bosDakika: freeMin,
@@ -248,7 +257,8 @@ function TodayPage() {
           </p>
         </div>
       </div>
-      <RiskRozeti kompakt seviye={level} metin={riskText} />
+      {riskHazir ? <RiskRozeti kompakt seviye={level} metin={riskText} /> : <div className="skeleton h-11" aria-busy="true" aria-label="Gün değerlendiriliyor" />}
+      <ProgramHatirlatma kompakt />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
         {currentEvent?.task_id ? (
           <Link href={`/odak?task=${currentEvent.task_id}`} className="btn-primary min-h-11 px-5">
@@ -273,6 +283,14 @@ function TodayPage() {
       yetismeyenGorev={riskTask}
       onDone={reloadAll}
     />
+  );
+  const vardiya = (
+    <div className="flex flex-col items-end gap-2">
+      <button type="button" className="btn-ghost min-h-11 text-sm" aria-expanded={vardiyaAcik} onClick={() => setVardiyaAcik(!vardiyaAcik)}>
+        {vardiyaAcik ? "Vazgeç" : "+ Vardiya ekle"}
+      </button>
+      {vardiyaAcik && <VardiyaEkle gun={today} className="card w-full justify-end" onEklendi={() => setVardiyaAcik(false)} />}
+    </div>
   );
   const gelen = (inbox.data?.length ?? 0) > 0 && (
     <Link href="/gelen-kutusu" className="card flex min-h-11 items-center justify-between py-2 text-sm font-medium">
@@ -339,6 +357,7 @@ function TodayPage() {
     <>
       <UndoCard />
       {planBandi}
+      {vardiya}
       <PlanKuyrugu bosluk={gap} onDone={reloadAll} />
       {gelen}
       <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
@@ -360,6 +379,7 @@ function TodayPage() {
           <GuneBasla />
           <UndoCard />
           {planBandi}
+          {vardiya}
           <PlanKuyrugu bosluk={gap} onDone={reloadAll} />
           {bittiMi}
           {tumGun}

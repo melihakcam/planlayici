@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import IlkKurulum from "@/components/IlkKurulum";
 import OrtakBosZaman from "@/components/OrtakBosZaman";
 import VardiyaEkle from "@/components/VardiyaEkle";
 import { emitChanged, toast } from "@/components/toast";
 import { addDays, api, relDay, useApi, WEEKDAYS_SHORT, ymd } from "@/lib/client";
+import { siraliKaydedici } from "@/lib/otokayit";
 import type { Course } from "@/lib/courses";
 import type { BlokTuru, Sablon, SablonBlok } from "@/lib/engine/sablon";
 import type { Settings } from "@/lib/settings";
@@ -47,32 +47,38 @@ export default function ProgramPage() {
   const [date, setDate] = useState(() => ymd(new Date()));
   const [draft, setDraft] = useState<Draft | null>(null);
 
+  // Alanlar değişince kendiliğinden kaydedilir; şehir konumu sunucudan gelir, karşılaştırmaya girmez
+  const sig = (f: Form) => JSON.stringify({ ...f, cityPos: null });
+  const kayitli = useRef("");
+  // Sunucudan gelen değer, kaydedilmemiş bir düzenlemenin üstüne yazılmaz
+  const formRef = useRef(form);
+  formRef.current = form;
   useEffect(() => {
-    if (settings.data) setForm(pickForm(settings.data));
+    if (!settings.data) return;
+    const f = formRef.current;
+    if (f && (sig(f) !== kayitli.current || kaydedici.current.mesgul())) return;
+    const yeni = pickForm(settings.data);
+    kayitli.current = sig(yeni);
+    setForm(yeni);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.data]);
 
   const set = (p: Partial<Form>) => setForm((f) => (f ? { ...f, ...p } : f));
   const fail = (e: unknown) => toast((e as Error).message, "error");
 
-  // Alanlar değişince kendiliğinden kaydedilir; şehir konumu sunucudan gelir, karşılaştırmaya girmez
-  const sig = (f: Form) => JSON.stringify({ ...f, cityPos: null });
-  const kayitli = useRef("");
-  useEffect(() => {
-    if (settings.data) kayitli.current = sig(pickForm(settings.data));
-  }, [settings.data]);
+  // İstekler sırayla gider; yavaş dönen eski kayıt yeni değerin üstüne yazamaz (bkz. siraliKaydedici)
+  const kaydedici = useRef(
+    siraliKaydedici<Form>(async (deger) => {
+      const s = await api<Settings>("/api/settings", { method: "PUT", body: deger });
+      kayitli.current = sig(deger);
+      setForm((f) => (f ? { ...f, cityPos: s.cityPos } : f));
+      toast(s.city && !s.cityPos ? "Kaydedildi, ama şehrin konumu bulunamadı" : "Kaydedildi", s.city && !s.cityPos ? "error" : "success");
+      emitChanged();
+    }, fail),
+  );
   useEffect(() => {
     if (!form || sig(form) === kayitli.current) return;
-    const zamanlayici = setTimeout(async () => {
-      try {
-        const s = await api<Settings>("/api/settings", { method: "PUT", body: form });
-        kayitli.current = sig(form);
-        setForm((f) => (f ? { ...f, cityPos: s.cityPos } : f));
-        toast(s.city && !s.cityPos ? "Kaydedildi, ama şehrin konumu bulunamadı" : "Kaydedildi", s.city && !s.cityPos ? "error" : "success");
-        emitChanged();
-      } catch (e) {
-        fail(e);
-      }
-    }, 800);
+    const zamanlayici = setTimeout(() => kaydedici.current.iste(form), 800);
     return () => clearTimeout(zamanlayici);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form]);
@@ -314,13 +320,13 @@ export default function ProgramPage() {
                 </div>
               );
             })}
-            <VardiyaEkle onEklendi={settings.reload} />
+            {/* Form da otomatik kaydedildiği için vardiya forma eklenir; ayrı istek formdaki listeyi ezmesin */}
+            <VardiyaEkle ekle={(v) => set({ shifts: [...form.shifts, v] })} />
           </div>
         </section>
       )}
 
       <OrtakBosZaman />
-      <IlkKurulum />
     </div>
   );
 }
