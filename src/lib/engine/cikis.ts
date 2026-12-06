@@ -1,5 +1,6 @@
 /** Çıkış saati: yol süresi olan ders ve vardiyalardan "ne zaman çıkmalı" hesabı (saf işlevler). */
-import { dateKey, MIN, type Slot } from "./window.ts";
+import { trips } from "./daymodel.ts";
+import { MIN, type Slot } from "./window.ts";
 
 /** Yağış beklenirken önerilen ek pay (dk) */
 export const YAGIS_PAYI_MIN = 10;
@@ -8,17 +9,13 @@ export type CikisTuru = "ders" | "vardiya";
 export type Cikis = { kind: CikisTuru; leaveMs: number; startMs: number; rain: boolean };
 
 /**
- * Her günün ilk bloğu için çıkış: başlangıçtan yol süresi kadar önce. Aynı gün içindeki sonraki
- * bloklarda yol olmadığı için hatırlatma da yoktur (gün modelindeki yol tamponuyla aynı kural).
+ * Her yolculuğun ilk bloğu için çıkış: başlangıçtan yol süresi kadar önce. Arada eve dönülmeyen ardışık
+ * bloklarda yol olmadığı için hatırlatma da yoktur; eve dönülüp yeniden çıkılan derse ayrıca hatırlatma gider
+ * (gün modelindeki yol tamponuyla aynı kural).
  */
 export function cikislar(kind: CikisTuru, blocks: Slot[], travelMin: number): Cikis[] {
-  if (!(travelMin > 0)) return [];
-  const first = new Map<string, number>();
-  for (const b of blocks) {
-    const k = dateKey(new Date(b.start));
-    first.set(k, Math.min(first.get(k) ?? Infinity, b.start));
-  }
-  return [...first.values()].sort((a, b) => a - b).map((startMs) => ({ kind, startMs, leaveMs: startMs - travelMin * MIN, rain: false }));
+  if (!(travelMin > 0) || !blocks.length) return [];
+  return trips(blocks, travelMin).map((t) => ({ kind, startMs: t.start, leaveMs: t.start - travelMin * MIN, rain: false }));
 }
 
 /** Yağış beklenen çıkışları erkene alır. Hava bilinmiyorsa (null ya da hata) saat değişmez. */

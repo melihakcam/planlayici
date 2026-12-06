@@ -8,7 +8,7 @@ import { emitChanged, onChanged, toast } from "./toast";
 type Proposal = {
   drops: string[];
   creates: { taskId: string; title: string; start: string; end: string; part?: string }[];
-  items: { taskId: string; title: string; from: number[]; to: { start: string; end: string }[]; unplacedMin: number }[];
+  items: { taskId: string; title: string; from: number[]; to: { start: string; end: string }[]; unplacedMin: number; reason?: string }[];
   moved: number;
 };
 
@@ -62,6 +62,7 @@ export default function ReplanCard({ missed }: { missed: number }) {
               {i.to.length ? i.to.map((t) => when(t.start)).join(", ") : "boş yer bulunamadı"}
               {i.unplacedMin > 0 && i.to.length > 0 && ` · ${fmtMinutes(i.unplacedMin)} sığmadı`}
             </p>
+            {i.reason && <p className="muted text-xs">Neden: {i.reason}</p>}
           </li>
         ))}
       </ul>

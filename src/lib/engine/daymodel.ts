@@ -114,12 +114,10 @@ export function oneOffShifts(shifts: Shift[], fromMs: number, toMs: number): Slo
 }
 
 /**
- * Bir grup sabit bloğun (ders/vardiya) başına ve sonuna yol süresi ekler.
- * Ardışık blokların arasına ayrıca yol eklenmez.
+ * Evden çıkılıp dönülen her yolculuk: arası eve gidip gelmeye yetmeyen bloklar tek yolculuk sayılır.
+ * Yol tamponu ve çıkış hatırlatması aynı gruplamayı kullanır.
  */
-export function withTravel(slots: Slot[], travelMin: number): Slot[] {
-  if (!(travelMin > 0) || !slots.length) return [];
-  // Arası eve gidip gelmeye yetmeyen bloklar tek blok sayılır.
+export function trips(slots: Slot[], travelMin: number): Slot[] {
   const stay = Math.max(2 * travelMin, 60) * MIN;
   const merged: Slot[] = [];
   for (const s of [...slots].sort((a, b) => a.start - b.start)) {
@@ -127,7 +125,16 @@ export function withTravel(slots: Slot[], travelMin: number): Slot[] {
     if (last && s.start - last.end <= stay) last.end = Math.max(last.end, s.end);
     else merged.push({ ...s });
   }
-  return merged.flatMap((s) => [
+  return merged;
+}
+
+/**
+ * Bir grup sabit bloğun (ders/vardiya) başına ve sonuna yol süresi ekler.
+ * Ardışık blokların arasına ayrıca yol eklenmez.
+ */
+export function withTravel(slots: Slot[], travelMin: number): Slot[] {
+  if (!(travelMin > 0) || !slots.length) return [];
+  return trips(slots, travelMin).flatMap((s) => [
     { start: s.start - travelMin * MIN, end: s.start },
     { start: s.end, end: s.end + travelMin * MIN },
   ]);

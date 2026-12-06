@@ -74,6 +74,14 @@ export async function applyUndo(id: string, now = Date.now()) {
   try {
     let removed = 0;
     let restored = 0;
+    // Geri alınan kendiliğinden yerleşim, bir sonraki zamanlayıcı turunda aynen geri gelmesin: bu işler artık
+    // kendiliğinden plana alınmaz (elle "Planla" ile yine planlanabilir).
+    if (snap.kind === "kuyruk" && ops.deleteIds.length) {
+      await run(
+        `UPDATE tasks SET auto_queue = -1 WHERE id IN (SELECT task_id FROM events WHERE user_id = @me AND task_id IS NOT NULL AND id IN (${inList(ops.deleteIds.length)}))`,
+        ops.deleteIds,
+      );
+    }
     for (const eid of ops.deleteIds) {
       await deleteEvent(eid).catch(() => {});
       removed++;

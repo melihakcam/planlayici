@@ -5,9 +5,15 @@ import { cikislar, cikisMesaji, saatte, yagisaGore, yagisTamponlari } from "./ci
 
 const at = (h: number, m = 0, d = 4) => new Date(2026, 2, d, h, m).getTime();
 
-test("günün ilk dersi için yol süresi kadar önce çıkılır", () => {
+test("her yolculuğun ilk dersi için yol süresi kadar önce çıkılır", () => {
   const list = cikislar("ders", [{ start: at(13), end: at(14) }, { start: at(8, 40), end: at(10) }, { start: at(9, 0, 5), end: at(10, 0, 5) }], 45);
-  assert.deepEqual(list.map((c) => c.leaveMs), [at(7, 55), at(8, 15, 5)]);
+  // 10:00'da biten dersten sonra eve dönülüp 13:00 dersine yeniden çıkılır
+  assert.deepEqual(list.map((c) => c.leaveMs), [at(7, 55), at(12, 15), at(8, 15, 5)]);
+});
+
+test("ardışık derslerde aradaki derse çıkış hatırlatması yok", () => {
+  const list = cikislar("ders", [{ start: at(8, 40), end: at(10, 20) }, { start: at(10, 30), end: at(12, 10) }, { start: at(13), end: at(14) }], 45);
+  assert.deepEqual(list.map((c) => c.leaveMs), [at(7, 55)]);
 });
 
 test("yol süresi yoksa hatırlatma yok", () => {

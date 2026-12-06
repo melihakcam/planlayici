@@ -71,3 +71,35 @@ test("toparlama: uzayan odak oturumu sonraki bloğu yerinden eder", () => {
   assert.deepEqual(overrunBlocks(blocks, [{ taskId: "a", startMs: h(7, 10), endMs: h(7, 11, 40) }], h(7, 11, 40)), ["e2"]);
   assert.deepEqual(overrunBlocks(blocks, [{ taskId: "a", startMs: h(7, 10), endMs: h(7, 11) }], h(7, 11)), []);
 });
+
+test("toparlama: uzayan iş arkadaki blokları zincir hâlinde yerinden eder, boşlukta zincir biter", () => {
+  const blocks = [
+    { eventId: "a1", taskId: "a", startMs: h(7, 10), endMs: h(7, 10, 50) },
+    { eventId: "b1", taskId: "b", startMs: h(7, 11), endMs: h(7, 12) },
+    { eventId: "c1", taskId: "c", startMs: h(7, 12, 10), endMs: h(7, 13, 10) },
+    { eventId: "d1", taskId: "d", startMs: h(7, 13, 20), endMs: h(7, 14, 20) },
+    { eventId: "e1", taskId: "e", startMs: h(7, 17), endMs: h(7, 18) },
+  ];
+  // Odak 40 dk uzadı (11:30'da bitti): b 11:40'a, c 12:50'ye, d 14:00'e itilir; 17:00'deki e yerinde kalır.
+  const focus = [{ taskId: "a", startMs: h(7, 10), endMs: h(7, 11, 30) }];
+  assert.deepEqual(overrunBlocks(blocks, focus, h(7, 11, 30), 10 * 60_000), ["b1", "c1", "d1"]);
+});
+
+test("toparlama: uzayan iş yüzünden başka güne giden işin nedeni gösterilir, yapılmadı sayılacak blok düşülür", () => {
+  const missed = [
+    { eventId: "b1", taskId: "b", title: "B", startMs: h(7, 11), endMs: h(7, 12), hasOutcome: false, overrun: true },
+    { eventId: "d1", taskId: "d", title: "D", startMs: h(7, 13, 20), endMs: h(7, 14, 20), hasOutcome: false, overrun: true },
+  ];
+  const placed = [
+    { taskId: "b", title: "B", start: new Date(h(7, 11, 45)).toISOString(), end: new Date(h(7, 12, 45)).toISOString() },
+    { taskId: "d", title: "D", start: new Date(h(8, 9)).toISOString(), end: new Date(h(8, 10)).toISOString(), reason: "Öncelik 4" },
+  ];
+  const p = buildProposal(missed, placed, []);
+  assert.match(p.items[0].reason ?? "", /ileri kaydı/);
+  assert.match(p.items[1].reason ?? "", /yer kalmadı/);
+  assert.match(p.creates[1].reason ?? "", /yer kalmadı/);
+  assert.deepEqual(p.drops, ["b1", "d1"]);
+  // Uzayan işle ilgisi olmayan kaymada neden alanı eklenmez
+  const plain = buildProposal([{ ...missed[0], overrun: undefined }], placed, []);
+  assert.equal(plain.items[0].reason, undefined);
+});

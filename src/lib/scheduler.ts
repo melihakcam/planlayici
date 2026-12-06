@@ -477,8 +477,25 @@ export async function findSlipped(minAgeMs = 0, skipHeld = false): Promise<{ mis
      ORDER BY e.start_ms`,
     [now, cutoff, now - 7 * 864e5, ...clash, skipHeld ? 1 : 0],
   );
+  // Bloğunda odak oturumu yapılmış iş kaymış sayılmaz; "Bitti / Yarım" yanıtı beklenir.
+  const focused = await all<{ task_id: string; started_at: string }>(
+    "SELECT task_id, started_at FROM focus_sessions WHERE user_id = @me AND task_id IS NOT NULL AND abandoned = 0 AND started_at >= ?",
+    [new Date(now - 8 * 864e5).toISOString()],
+  );
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    const worked = focused.some((f) => {
+      const at = Date.parse(f.started_at);
+      return f.task_id === r.task_id && at >= Number(r.start_ms) - 30 * MIN && at < Number(r.end_ms);
+    });
+    if (r.outcome === null && worked) rows.splice(i, 1);
+  }
   const known = new Set(rows.map((r) => r.event_id));
-  for (const r of await overrun(now, skipHeld)) if (!known.has(r.event_id)) rows.push(r);
+  const pushed = new Set<string>();
+  for (const r of await overrun(now, skipHeld)) {
+    pushed.add(r.event_id);
+    if (!known.has(r.event_id)) rows.push(r);
+  }
   if (!rows.length) return { missed: [], taskIds: [] };
   const insight = await getInsight();
   const live = rows.filter((r) => adjustEstimate(r.duration_min, insight.multiplierFor(r.cat)) - Number(r.future) >= 5);
@@ -490,6 +507,7 @@ export async function findSlipped(minAgeMs = 0, skipHeld = false): Promise<{ mis
       startMs: Number(r.start_ms),
       endMs: Number(r.end_ms),
       hasOutcome: r.outcome !== null,
+      ...(pushed.has(r.event_id) ? { overrun: true } : {}),
     })),
     taskIds: [...new Set(live.map((r) => r.task_id))],
   };
@@ -507,9 +525,9 @@ type SlipRow = {
   future: number;
 };
 
-/** Planlanandan uzun süren odak oturumunun üstüne bindiği bloklar. */
+/** Planlanandan uzun süren odak oturumu yüzünden yerinden olan bloklar (arkadan gelen zincir dahil). */
 async function overrun(now: number, skipHeld: boolean): Promise<SlipRow[]> {
-  const [focus, blocks] = await Promise.all([
+  const [focus, blocks, s] = await Promise.all([
     all<{ task_id: string; started_at: string; minutes: number }>(
       "SELECT task_id, started_at, minutes FROM focus_sessions WHERE user_id = @me AND task_id IS NOT NULL AND abandoned = 0 AND started_at >= ?",
       [new Date(now - 864e5).toISOString()],
@@ -527,11 +545,13 @@ async function overrun(now: number, skipHeld: boolean): Promise<SlipRow[]> {
          AND e.start_ms > ? AND e.start_ms < ?`,
       [now, now - 864e5, now + 864e5],
     ),
+    getSettings(),
   ]);
   const ids = overrunBlocks(
     blocks.map((b) => ({ eventId: b.event_id, taskId: b.task_id, startMs: Number(b.start_ms), endMs: Number(b.end_ms) })),
     focus.map((f) => ({ taskId: f.task_id, startMs: Date.parse(f.started_at), endMs: Date.parse(f.started_at) + f.minutes * MIN })),
     now,
+    s.bufferMin * MIN,
   );
   return blocks.filter((b) => ids.includes(b.event_id) && b.outcome === null && !(skipHeld && b.held));
 }
@@ -597,8 +617,9 @@ export async function applyCatchUp(
   const snap = emptySnapshot("yenidenplan", "");
   const bumped = new Set<string>();
   for (const m of open) {
-    // Henüz başlamamış (takvimle çakıştığı için taşınan) blok "yapılmadı" ya da erteleme sayılmaz.
-    const missedByUser = m.startMs <= now;
+    // Henüz başlamamış (takvimle çakıştığı için taşınan) ya da uzayan iş yüzünden yerinden olan blok
+    // "yapılmadı" ya da erteleme sayılmaz.
+    const missedByUser = m.startMs <= now && !m.overrun;
     const t = await get<{ energy: string | null }>("SELECT energy FROM tasks t WHERE t.id = ? AND " + VISIBLE, [m.taskId]);
     const old = opts.undo
       ? await get<{ title: string; description: string; location: string; calendar_id: string; color_id: string | null; reminder_min: number | null }>(
