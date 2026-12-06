@@ -28,11 +28,24 @@ export default async function manifest(): Promise<MetadataRoute.Manifest> {
       params: { title: "title", text: "text", url: "url" },
     },
     shortcuts: [
-      { name: "Not ekle", short_name: "Not ekle", url: "/?yakala=1" },
-      { name: "Gelen kutusu", url: "/gelen-kutusu" },
-      { name: "Planla", url: "/planla" },
-      { name: "Odak", url: "/odak" },
-      { name: "Görevler", url: "/gorevler" },
+      {
+        name: "Hızlı ekle",
+        short_name: "Hızlı ekle",
+        url: "/?ekle=1",
+        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
+        name: "Takvime ekle",
+        short_name: "Takvime ekle",
+        url: "/?ekle=etkinlik",
+        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
+      {
+        name: "Gelen kutusu",
+        short_name: "Gelen kutusu",
+        url: "/gelen-kutusu",
+        icons: [{ src: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+      },
     ],
   };
 }

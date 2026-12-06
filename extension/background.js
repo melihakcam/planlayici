@@ -6,8 +6,8 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({
       id: MENU_ID,
-      title: "Planlayıcı'ya gönder",
-      contexts: ["page", "link", "selection"],
+      title: "Planlayıcı'ya ekle",
+      contexts: ["selection"],
     });
   });
 });
@@ -20,11 +20,10 @@ function flash(text, color) {
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== MENU_ID) return;
-  // Seçili yazı varsa o; bağlantıya tıklandıysa bağlantı; yoksa sayfa.
   const payload = {
     selection: info.selectionText || "",
-    url: info.linkUrl || info.pageUrl || tab?.url || "",
-    title: info.linkUrl ? "" : tab?.title || "",
+    title: tab?.title || "",
+    url: info.pageUrl || tab?.url || "",
   };
   try {
     await send(payload);
