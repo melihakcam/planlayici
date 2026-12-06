@@ -330,6 +330,49 @@ a {
   background: var(--panel-2);
 }
 
+/* "Tüm gün" etiketi tek satırda kalır */
+.fc .fc-timegrid-axis-cushion,
+.fc .fc-timegrid-axis-frame {
+  white-space: nowrap;
+}
+.fc .fc-timegrid-axis-cushion {
+  font-size: 0.7rem;
+  padding: 0 4px;
+}
+.fc .fc-timegrid-slot-label-cushion {
+  font-size: 0.75rem;
+}
+/* Onay bekleyen öneri blokları: soluk, kesik kenarlı */
+.fc .fc-event.oneri-blok {
+  opacity: 0.65;
+  border: 2px dashed var(--primary) !important;
+  background: color-mix(in srgb, var(--primary) 14%, transparent) !important;
+}
+.fc .fc-event.oneri-blok .fc-event-main {
+  color: var(--text);
+}
+
+/* Geniş ekran ızgara yardımcıları: sayfa en çok ~1200 px, iki sütun */
+.sayfa-genis {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 1200px;
+}
+.iki-sutun {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 1024px) {
+  .iki-sutun {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+  .iki-sutun-yan {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+  }
+}
+
 @media (max-width: 640px) {
   .fc .fc-toolbar {
     @apply flex-col gap-2;

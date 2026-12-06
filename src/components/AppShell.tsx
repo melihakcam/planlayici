@@ -271,6 +271,20 @@ function Shell({ children }: { children: React.ReactNode }) {
 
   const bolum = bolumu(path);
 
+  // Telefonda üst çubuk aşağı kaydırınca gizlenir, yukarı kaydırınca geri gelir
+  const [barGizli, setBarGizli] = useState(false);
+  useEffect(() => {
+    let son = window.scrollY;
+    const h = () => {
+      const y = window.scrollY;
+      if (Math.abs(y - son) < 8) return;
+      setBarGizli(y > son && y > 60);
+      son = y;
+    };
+    window.addEventListener("scroll", h, { passive: true });
+    return () => window.removeEventListener("scroll", h);
+  }, []);
+
   return (
     <div className="vivid zemin flex min-h-dvh">
       <a href="#icerik" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-xl focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white">
@@ -311,13 +325,14 @@ function Shell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <main id="icerik" className="min-w-0 flex-1 px-4 pb-[calc(12rem+env(safe-area-inset-bottom))] pt-4 md:px-8 md:pb-36 md:pt-6">
-        {/* Mobil üst çubuk */}
-        <div className="mb-4 flex items-center justify-between md:hidden">
+        <div className="sayfa-genis">
+        {/* Mobil üst çubuk: aşağı kaydırınca gizlenir */}
+        <div className={`sticky top-0 z-30 -mx-4 mb-2 flex h-11 items-center justify-between px-4 transition-transform duration-200 md:hidden ${barGizli ? "-translate-y-full" : ""}`}>
           <Link href="/" className="flex items-center gap-2">
-            <span className="hero-gradient grid h-8 w-8 place-items-center rounded-lg text-white">
-              <CalendarCheck2 size={17} />
+            <span className="hero-gradient grid h-7 w-7 place-items-center rounded-lg text-white">
+              <CalendarCheck2 size={15} />
             </span>
-            <span className="text-lg font-extrabold tracking-tight">Planlayıcı</span>
+            <span className="text-base font-extrabold tracking-tight">Planlayıcı</span>
           </Link>
           <div className="flex items-center gap-1">
             {status?.connected && (
@@ -360,6 +375,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </nav>
         )}
         <PageTransition id={path}>{children}</PageTransition>
+        </div>
       </main>
 
       <div className="md:hidden">
