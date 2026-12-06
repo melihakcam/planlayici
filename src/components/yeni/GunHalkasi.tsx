@@ -7,13 +7,15 @@ import {
 } from "./zaman";
 import "./aurora.css";
 
-export type HalkaBlogu = { id: string; baslangic: Date; bitis: Date; tur: BlokTuru; baslik: string };
+export type HalkaBlogu = { id: string; baslangic: Date; bitis: Date; tur: BlokTuru; baslik: string; /** Onay bekleyen öneri */ oneri?: boolean };
 
 export type GunHalkasiProps = {
   bloklar: HalkaBlogu[];
   simdi: Date;
   aktif?: { baslik: string; bitis: Date };
   onSec?: (id: string) => void;
+  /** Başlıkta küçük hâl: ortadaki yazı ve renk açıklaması yok */
+  kompakt?: boolean;
 };
 
 /** `simdi` değerinden başlayıp saniyede bir ilerleyen saat; yeni değer gelince ona eşitlenir. */
@@ -31,7 +33,7 @@ function useIleriSaat(simdi: Date): Date {
 const M = 60;
 const R = 48;
 
-export default function GunHalkasi({ bloklar, simdi, aktif, onSec }: GunHalkasiProps) {
+export default function GunHalkasi({ bloklar, simdi, aktif, onSec, kompakt }: GunHalkasiProps) {
   const an = useIleriSaat(simdi);
   const dilimler = bloklar
     .flatMap((blok) => {
@@ -46,7 +48,7 @@ export default function GunHalkasi({ bloklar, simdi, aktif, onSec }: GunHalkasiP
 
   return (
     <div>
-      <div className="halka-kadran">
+      <div className={`halka-kadran${kompakt ? " halka-kompakt" : ""}`}>
         <svg viewBox="0 0 120 120" role="group" aria-label={`24 saatlik gün halkası, şimdi ${saatMetni(an)}`}>
           <circle cx={M} cy={M} r={R} fill="none" stroke="var(--au-cizgi)" strokeWidth={12} />
           {[0, 6, 12, 18].map((s) => {
@@ -61,11 +63,11 @@ export default function GunHalkasi({ bloklar, simdi, aktif, onSec }: GunHalkasiP
             const bas = dakikaAcisi(parca.bas);
             // Çok kısa işler de görünsün
             const yol = yayYolu(M, R, bas, Math.max(dakikaAcisi(parca.son), bas + 2));
-            const etiket = `${TUR_ADI[blok.tur]}: ${blok.baslik}, ${saatMetni(blok.baslangic)}–${saatMetni(blok.bitis)}`;
+            const etiket = `${blok.oneri ? "Öneri · " : ""}${TUR_ADI[blok.tur]}: ${blok.baslik}, ${saatMetni(blok.baslangic)}–${saatMetni(blok.bitis)}`;
             return (
               <g
                 key={blok.id}
-                className="halka-dilim"
+                className={`halka-dilim${blok.oneri ? " halka-oneri" : ""}`}
                 style={{ "--c": turRengi(blok.tur) } as React.CSSProperties}
                 role={onSec ? "button" : "img"}
                 tabIndex={onSec ? 0 : undefined}
@@ -92,6 +94,11 @@ export default function GunHalkasi({ bloklar, simdi, aktif, onSec }: GunHalkasiP
             <circle cx={x2} cy={y2} r={2} fill="var(--au-yazi)" />
           </g>
         </svg>
+        {kompakt ? (
+          <div className="halka-orta halka-orta-kucuk">
+            <span className="halka-sayac">{saatMetni(an)}</span>
+          </div>
+        ) : (
         <div className="halka-orta">
           <span className="halka-ust">ŞİMDİ</span>
           {aktif ? (
@@ -107,7 +114,9 @@ export default function GunHalkasi({ bloklar, simdi, aktif, onSec }: GunHalkasiP
             </>
           )}
         </div>
+        )}
       </div>
+      {!kompakt && (
       <ul className="halka-aciklama" aria-label="Renk açıklaması">
         {turler.map((t) => (
           <li key={t}>
@@ -116,6 +125,7 @@ export default function GunHalkasi({ bloklar, simdi, aktif, onSec }: GunHalkasiP
           </li>
         ))}
       </ul>
+      )}
     </div>
   );
 }

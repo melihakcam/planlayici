@@ -13,8 +13,10 @@ const pad = (n: number) => String(n).padStart(2, "0");
 /**
  * Güne başla: düzensiz uyku için gün sabit mesai saatinde değil, uyanınca başlar. Basınca o günün planlama
  * penceresi o andan başlar (bitiş: planlanan bitiş ya da uyanıklık süresi). Basılmazsa ayarlardaki saatler geçerli.
+ * `ust`: gün başlamadıysa başlatma kartı; başladıysa ve enerji soruluyorsa yalnızca o soru (günde bir kez).
+ * `ayrinti`: başlamış günün bilgisi, bitiş saati ve enerji (değiştirmek için).
  */
-export default function GuneBasla() {
+export default function GuneBasla({ bolum = "ust" }: { bolum?: "ust" | "ayrinti" }) {
   const gun = useApi<Gun>("/api/gun");
   const [busy, setBusy] = useState(false);
   const [endTime, setEndTime] = useState("");
@@ -48,6 +50,26 @@ export default function GuneBasla() {
 
   if (!gun.data) return null;
 
+  const enerji = (
+    <div className="flex w-full flex-wrap items-center gap-2" role="group" aria-label="Bugün nasıl hissediyorsun?">
+      <span className="muted text-sm">{gun.data.energy ? "Enerjin:" : "Bugün nasılsın?"}</span>
+      {ENERJILER.map(([id, ad]) => (
+        <button
+          key={id}
+          className={`min-h-11 ${gun.data!.energy === id ? "btn-primary" : "btn-ghost"}`}
+          aria-pressed={gun.data!.energy === id}
+          disabled={busy}
+          onClick={() => call({ action: "energy", level: id }, id === "yorgun" ? "Bugün yük hafifletilecek: derin işler öğleden sonraya" : "Not edildi")}
+        >
+          {ad}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (bolum === "ust" && st) return gun.data.energy ? null : <section className="card">{enerji}</section>;
+  if (bolum === "ayrinti" && !st) return null;
+
   if (!st) {
     return (
       <section className="card flex flex-wrap items-center gap-4 border-2 border-brand-500/40">
@@ -70,7 +92,7 @@ export default function GuneBasla() {
         Gün <b>{fmtTime(new Date(st.startMs))}</b>&apos;de başladı · planlama{" "}
         <b>{fmtTime(new Date(end))}</b>&apos;e kadar {st.endMs ? "(senin belirlediğin bitiş)" : "(uyanıklık süresine göre)"}
       </p>
-      <label className="flex items-center gap-2 text-xs">
+      <label className="flex items-center gap-2 text-sm">
         <span className="muted">Bitiş</span>
         <input
           type="time"
@@ -84,20 +106,7 @@ export default function GuneBasla() {
       <button className="btn-ghost" disabled={busy} onClick={() => call({ action: "end" }, "Gün bitti. Dinlen")}>
         <Moon size={16} /> Günü bitir
       </button>
-      <div className="flex w-full flex-wrap items-center gap-2" role="group" aria-label="Bugün nasıl hissediyorsun?">
-        <span className="muted text-sm">{gun.data.energy ? "Enerjin:" : "Bugün nasılsın?"}</span>
-        {ENERJILER.map(([id, ad]) => (
-          <button
-            key={id}
-            className={`min-h-11 ${gun.data!.energy === id ? "btn-primary" : "btn-ghost"}`}
-            aria-pressed={gun.data!.energy === id}
-            disabled={busy}
-            onClick={() => call({ action: "energy", level: id }, id === "yorgun" ? "Bugün yük hafifletilecek: derin işler öğleden sonraya" : "Not edildi")}
-          >
-            {ad}
-          </button>
-        ))}
-      </div>
+      {enerji}
     </section>
   );
 }
