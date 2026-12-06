@@ -9,7 +9,7 @@ import StepPlayer from "./rare/step-player";
 type Plan = {
   date: string;
   mode: "oneri" | "otomatik";
-  planned: { taskId: string; title: string; start: string; end: string; part?: string }[];
+  planned: { taskId: string; title: string; start: string; end: string; part?: string; reason?: string }[];
   unplanned: { taskId: string; title: string; minutesLeft: number; reason?: string; suggestedDate?: string }[];
   plannedMin: number;
   existing: { id: string; title: string; start: string; end: string }[];
@@ -32,7 +32,7 @@ export default function TomorrowPlan() {
     setBusy(true);
     try {
       const r = await api<{ planned: unknown[] }>("/api/yarin", {
-        body: { onayla: true, creates: p.planned.map((b) => ({ taskId: b.taskId, start: b.start, end: b.end, part: b.part })) },
+        body: { onayla: true, creates: p.planned.map((b) => ({ taskId: b.taskId, start: b.start, end: b.end, part: b.part, reason: b.reason })) },
       });
       toast(p.mode === "otomatik" ? `Yarının planı kuruldu (${r.planned.length} blok). Bugün ekranından geri alabilirsin` : `${r.planned.length} blok yarına yerleştirildi`, "success");
       setStep(0);

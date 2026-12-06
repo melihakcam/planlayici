@@ -2,10 +2,10 @@
 
 import { Sunrise } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, fmtTime, useApi } from "@/lib/client";
+import { api, fmtTime, relDay, useApi } from "@/lib/client";
 import { emitChanged, onChanged, toast } from "./toast";
 
-type Proposal = { moves: { id: string; title: string; fromStart: number; toStart: number; toEnd: number }[]; unfit: string[] };
+type Proposal = { moves: { id: string; title: string; fromStart: number; toStart: number; toEnd: number }[]; unfit: { id: string; title: string; reason: string; suggestedDate?: string }[] };
 
 /**
  * Güne başla'dan sonra: akşam kurulan plan uyanma saatinden önce kalıyorsa kaydırma ÖNERİSİ (Öner modu).
@@ -17,7 +17,7 @@ export default function KaydirCard() {
   const [hidden, setHidden] = useState(false);
   useEffect(() => onChanged(prop.reload));
   const p = prop.data;
-  if (hidden || !p || p.moves.length === 0) return null;
+  if (hidden || !p || (p.moves.length === 0 && p.unfit.length === 0)) return null;
 
   const apply = async () => {
     setBusy(true);
@@ -51,9 +51,13 @@ export default function KaydirCard() {
           </li>
         ))}
       </ul>
-      {p.unfit.length > 0 && <p className="muted text-xs">{p.unfit.length} blok sığmadığı için yerinde bırakıldı.</p>}
+      {p.unfit.length > 0 && (
+        <p className="muted text-xs">
+          Sığmadı: {p.unfit.map((u) => `${u.title} (${u.reason}${u.suggestedDate ? `, öneri: ${relDay(u.suggestedDate)}` : ""})`).join(", ")}
+        </p>
+      )}
       <div className="flex gap-2">
-        <button className="btn-primary" onClick={apply} disabled={busy}>
+        <button className="btn-primary" onClick={apply} disabled={busy || p.moves.length === 0}>
           Onayla
         </button>
         <button className="btn-ghost" onClick={() => setHidden(true)} disabled={busy}>

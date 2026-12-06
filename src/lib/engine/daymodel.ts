@@ -60,9 +60,12 @@ export function estimateSleep(i: SleepInput): SleepPlan {
   const wakes = same.map((s) => off(s.startMs - parseDate(s.date).getTime()));
   const beds = same.filter((s) => s.endMs != null).map((s) => off(Number(s.endMs) - parseDate(s.date).getTime()));
 
-  const actual = i.todayState && dateKey(new Date(i.todayState.startMs)) === i.date ? i.todayState.startMs : null;
   const learnedWake = median(wakes);
   const learnedBed = median(beds);
+  // Gece 05:00'ten önce ve olağan uyanmadan çok erken basılan "Güne başla" uyanma sayılmaz (hâlâ uyanık kalınmış).
+  const usual = learnedWake != null && wakes.length >= MIN_SAMPLES ? day.getTime() + learnedWake * MIN : atTime(day, i.settings.wake);
+  const started = i.todayState && dateKey(new Date(i.todayState.startMs)) === i.date ? i.todayState.startMs : null;
+  const actual = started != null && !(new Date(started).getHours() < 5 && started < usual - 3 * 60 * MIN) ? started : null;
   const source: SleepPlan["source"] = actual ? "actual" : learnedWake != null && wakes.length >= MIN_SAMPLES ? "learned" : "settings";
   const wakeMs = actual ?? (learnedWake != null && wakes.length >= MIN_SAMPLES ? atTime(day, `${pad(Math.floor(learnedWake / 60))}:${pad(learnedWake % 60)}`) : atTime(day, i.settings.wake));
 
@@ -99,25 +102,22 @@ export function oneOffShifts(shifts: Shift[], fromMs: number, toMs: number): Slo
 
 /**
  * Bir grup sabit bloğun (ders/vardiya) başına ve sonuna yol süresi ekler.
- * Aynı gün içindeki ardışık blokların arasına ayrıca yol eklenmez.
+ * Ardışık blokların arasına ayrıca yol eklenmez.
  */
 export function withTravel(slots: Slot[], travelMin: number): Slot[] {
   if (!(travelMin > 0) || !slots.length) return [];
-  const groups = new Map<string, Slot[]>();
+  // Arası eve gidip gelmeye yetmeyen bloklar tek blok sayılır.
+  const stay = Math.max(2 * travelMin, 60) * MIN;
+  const merged: Slot[] = [];
   for (const s of [...slots].sort((a, b) => a.start - b.start)) {
-    const k = dateKey(new Date(s.start));
-    const arr = groups.get(k) ?? [];
-    arr.push(s);
-    groups.set(k, arr);
+    const last = merged[merged.length - 1];
+    if (last && s.start - last.end <= stay) last.end = Math.max(last.end, s.end);
+    else merged.push({ ...s });
   }
-  const out: Slot[] = [];
-  for (const arr of groups.values()) {
-    const first = arr[0];
-    const last = arr[arr.length - 1];
-    out.push({ start: first.start - travelMin * MIN, end: first.start });
-    out.push({ start: last.end, end: last.end + travelMin * MIN });
-  }
-  return out.filter((s) => s.end > s.start);
+  return merged.flatMap((s) => [
+    { start: s.start - travelMin * MIN, end: s.start },
+    { start: s.end, end: s.end + travelMin * MIN },
+  ]);
 }
 
 /** Bir aralığın tamamı ya da bir parçası uyku penceresine giriyor mu? */

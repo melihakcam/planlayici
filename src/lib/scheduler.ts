@@ -3,7 +3,8 @@ import { createEvent, deleteEvent, listEvents } from "./events";
 import { adjustEstimate } from "./engine/calibration";
 import { formatMinutes } from "./engine/capacity";
 import { scoreTask } from "./engine/rank";
-import { buildProposal, type MissedBlock, type ReplanProposal } from "./engine/replan";
+import { earliestStart, isWorkTitle, nextChunk, suggestDay } from "./engine/place";
+import { buildProposal, isSmallChange, overrunBlocks, type MissedBlock, type ReplanProposal } from "./engine/replan";
 import { emptySnapshot, replanLabel, snapshotChanged, type BlockSnap } from "./engine/undo";
 import { saveUndo } from "./undo";
 import { ceilStep, clipToHourWindows, dateKey, inHourWindows, MIN, planningWindows, skeletonBusy, STEP, subtractBusy, type Slot } from "./engine/window";
@@ -25,7 +26,7 @@ export type { Slot };
  * Dolu sayılanlar: takvim etkinlikleri, dönem içindeki dersler, iş/mesai ve tek seferlik vardiyalar.
  * Uyku penceresine iş konmaz; iş ve okul bloklarının çevresine ayarlardaki yol süresi eklenir.
  */
-export async function freeSlots(fromMs: number, days: number): Promise<Slot[]> {
+export async function freeSlots(fromMs: number, days: number, ignore: string[] = []): Promise<Slot[]> {
   const s = await getSettings();
   const until = addDays(new Date(fromMs), Math.max(1, days) + 1).getTime();
   const [states, courses] = await Promise.all([dayStatesBetween(fromMs, until), listCourses()]);
@@ -47,8 +48,9 @@ export async function freeSlots(fromMs: number, days: number): Promise<Slot[]> {
   });
   if (!windows.length) return [];
   const events = await listEvents(fromMs, until);
-  const timed = events.filter((e) => !e.all_day);
-  const workEvents = timed.filter((e) => /i[şs]|vardiya|mesai|shift|work/i.test(e.title));
+  // ignore: yeri yeniden belirlenecek bloklar dolu sayılmaz
+  const timed = events.filter((e) => !e.all_day && !ignore.includes(e.id));
+  const workEvents = timed.filter((e) => !e.task_id && isWorkTitle(e.title));
   const job = s.jobBlock
     ? skeletonBusy({
         fromMs,
@@ -126,6 +128,8 @@ export type PlanOptions = {
   countUnansweredPast?: boolean;
   /** "En önemli / bugüne ayrılmış" sıralamasında bugün yerine kullanılacak tarih (ör. yarının planı için yarın) */
   rankDate?: string;
+  /** Yeri yeniden belirlenecek bloklar: ne dolu zaman ne de işin karşılığı sayılır */
+  ignoreEventIds?: string[];
 };
 
 /** Planlayıcının yerleştirdiği görev bloğunu takvime yazar. */
@@ -147,7 +151,7 @@ async function createPlannedBlock(t: { id: string; title: string; notes: string;
  * Önerilen blokları takvime yazar (planlayıcının kendi bloğu olarak işaretlenir). Görev görünür, bitmemiş ve
  * kullanıcının planına girmiyorsa o blok atlanır. Dönen id'ler geri alma görüntüsü içindir.
  */
-export async function placeBlocks(creates: { taskId: string; start: number; end: number; part?: string }[], reminderMin: number) {
+export async function placeBlocks(creates: { taskId: string; start: number; end: number; part?: string; reason?: string }[], reminderMin: number) {
   const ids: string[] = [];
   const planned: PlannedBlock[] = [];
   const first = new Map<string, string>();
@@ -157,7 +161,7 @@ export async function placeBlocks(creates: { taskId: string; start: number; end:
       [c.taskId],
     );
     if (!t) continue;
-    const ev = await createPlannedBlock(t, c.start, c.end, c.part, reminderMin);
+    const ev = await createPlannedBlock(t, c.start, c.end, c.part, reminderMin, c.reason);
     ids.push(ev.id);
     if (!first.has(t.id)) first.set(t.id, ev.id);
     planned.push({ taskId: t.id, title: t.title, start: new Date(c.start).toISOString(), end: new Date(c.end).toISOString(), late: false, part: c.part });
@@ -199,17 +203,20 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
     for (const a of auto) await deleteEvent(a.id).catch(() => {});
   }
 
+  const ignore = opts.ignoreEventIds ?? [];
+  const notIgnored = ignore.length ? `AND e.id NOT IN (${ignore.map(() => "?").join(",")})` : "";
+
   let tasks = withDays(
     // scheduled: bitmemiş bloklar + (açıksa) son 7 günde bitmiş ama yanıtlanmamış bloklar. Yanıtlanmamış geçmiş blok
     // yapılmış olabilir; sıradan "Planla" onu tekrar yerleştirmez (kayan iş yeniden plan önerisinden geçer).
     await all<Task & { scheduled: number; cat_area: string | null }>(
       `SELECT t.*, p.area AS cat_area,
          (SELECT (COALESCE(SUM(e.end_ms - e.start_ms), 0) / 60000)::int FROM events e WHERE e.task_id = t.id AND e.deleted = 0 AND e.user_id = @me
-           AND (e.end_ms > ? OR (? = 1 AND e.end_ms > ? AND NOT EXISTS (SELECT 1 FROM block_outcomes o WHERE o.event_id = e.id AND o.user_id = @me)))) AS scheduled,
+           AND (e.end_ms > ? OR (? = 1 AND e.end_ms > ? AND NOT EXISTS (SELECT 1 FROM block_outcomes o WHERE o.event_id = e.id AND o.user_id = @me))) ${notIgnored}) AS scheduled,
          ${MY_DAYS}
        FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
        WHERE t.status = 'todo' AND ${VISIBLE} AND ${ASSIGNED_TO_ME}`,
-      [now, opts.countUnansweredPast === false ? 0 : 1, now - 7 * 864e5],
+      [now, opts.countUnansweredPast === false ? 0 : 1, now - 7 * 864e5, ...ignore],
     ),
   );
   if (opts.taskIds?.length) tasks = tasks.filter((t) => opts.taskIds!.includes(t.id));
@@ -251,19 +258,19 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
   tasks = ranked.map((r) => r.t);
   const reasons = new Map(ranked.map((r) => [r.t.id, r.reasons]));
 
-  const slots = await freeSlots(from, horizon);
+  const slots = await freeSlots(from, horizon, ignore);
   const result: PlanResult = { planned: [], unplanned: [] };
   const buffer = s.bufferMin * MIN;
   const dailyMax = (s.dailyMaxMinutes || 0) * MIN;
 
   // Her güne halihazırda konmuş görev blokları (günlük sınır için)
   const load = new Map<string, number>();
-  // Gün içinde son bloğun bitişi ve kesintisiz çalışma süresi (uzun mola kuralı için)
-  const lastEnd = new Map<string, number>();
-  const continuous = new Map<string, number>();
+  // Takvimdeki ve yeni konan görev blokları (mola kuralları için)
+  const placedBlocks: Slot[] = [];
   const horizonEnd = addDays(new Date(from), horizon + 1).getTime();
   for (const e of await listEvents(from - 864e5, horizonEnd)) {
-    if (!e.task_id || e.all_day) continue;
+    if (!e.task_id || e.all_day || ignore.includes(e.id)) continue;
+    placedBlocks.push({ start: e.start_ms, end: e.end_ms });
     const k = ymd(new Date(e.start_ms));
     load.set(k, (load.get(k) ?? 0) + (e.end_ms - e.start_ms));
   }
@@ -290,9 +297,7 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
     let firstEventId: string | null = null;
 
     while (remaining >= 5 * MIN) {
-      // Son parça çok kısa kalmasın: 15 dakikanın altındaysa öncekine eklenir.
-      let len = Math.min(chunk, remaining);
-      if (remaining - len > 0 && remaining - len < STEP) len = remaining;
+      const len = nextChunk(remaining, chunk);
 
       // Kısıtları sırayla gevşet: (enerji, gün dağıtımı, zaman tercihi, son tarih). Günlük sınır her zaman korunur.
       // Derin işler önce verimli saatlere, hafif işler verimli saatlerin dışındaki boşluklara denenir.
@@ -309,19 +314,16 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
       for (const p of passes) {
         for (let i = 0; i < slots.length; i++) {
           let win = clip(slots[i], p.pref ? t.time_pref : null);
-          const k = ymd(new Date(win.start));
-          const prev = lastEnd.get(k);
-          if (prev != null) {
-            const brk = (continuous.get(k) ?? 0) >= 90 * MIN ? Math.max(buffer, s.longBreakMin * MIN) : buffer;
-            const minStart = prev + brk;
-            if (win.start < minStart) win = { start: ceilStep(minStart), end: win.end };
-          }
           if (p.eng === "best") {
             const c = clipToHourWindows(win, best, len);
             if (!c) continue;
             win = c;
-          } else if (p.eng === "avoid" && inHourWindows(win.start, best)) continue;
-          if (win.end - win.start < len) continue;
+          }
+          const at = earliestStart(win, len, placedBlocks, buffer, s.longBreakMin * MIN);
+          if (at == null) continue;
+          win = { start: at, end: win.end };
+          if (p.eng === "avoid" && inHourWindows(win.start, best)) continue;
+          const k = ymd(new Date(win.start));
           if (p.spread && split && usedDays.has(k)) continue;
           if (p.beforeDue && win.start + len > deadline) continue;
           if (dailyMax && (load.get(k) ?? 0) + len > dailyMax) continue;
@@ -348,10 +350,7 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
       // Kullanılan kısmı boşluktan çıkar (pencere yüzünden ortadan kesildiyse iki parçaya böl)
       const sl = slots[found.idx];
       const pieces: Slot[] = [];
-      const gap = lastEnd.get(k) == null ? Infinity : start - lastEnd.get(k)!;
-      const cont = gap >= Math.max(buffer, s.longBreakMin * MIN) ? 0 : (continuous.get(k) ?? 0);
-      lastEnd.set(k, end);
-      continuous.set(k, cont + len);
+      placedBlocks.push({ start, end });
       if (start - buffer - sl.start >= STEP) pieces.push({ start: sl.start, end: start - buffer });
       const rest = ceilStep(end + buffer);
       if (sl.end - rest >= STEP) pieces.push({ start: rest, end: sl.end });
@@ -373,15 +372,18 @@ export async function autoPlan(opts: PlanOptions = {}): Promise<PlanResult> {
 
     if (firstEventId && !dry) await run("UPDATE tasks SET event_id = ? WHERE id = ?", [firstEventId, t.id]);
     if (remaining >= 5 * MIN) {
-      const need = remaining;
-      const fit = slots.find((x) => x.end - x.start >= need);
-      result.unplanned.push({
-        taskId: t.id,
-        title: t.title,
-        minutesLeft: Math.round(remaining / MIN),
-        reason: fit ? `${formatMinutes(Math.round(need / MIN))} eksik zaman` : `${formatMinutes(Math.round(need / MIN))} için uygun boşluk yok`,
-        suggestedDate: fit ? ymd(new Date(fit.start)) : undefined,
-      });
+      result.unplanned.push({ taskId: t.id, title: t.title, minutesLeft: Math.round(remaining / MIN), reason: "" });
+    }
+  }
+  if (result.unplanned.length) {
+    // Sığmayanlar geceye sıkıştırılmaz: planlanan aralıktan sonraki en uygun gün önerilir.
+    const after = new Date(from);
+    after.setHours(0, 0, 0, 0);
+    const later = await freeSlots(from, horizon + 7, ignore);
+    const day = horizon > 1 ? "" : ymd(new Date(from)) === today ? "bugün " : "o gün ";
+    for (const u of result.unplanned) {
+      u.reason = `${day}${formatMinutes(u.minutesLeft)} eksik zaman`;
+      u.suggestedDate = suggestDay(later, u.minutesLeft * MIN, addDays(after, horizon).getTime());
     }
   }
   return result;
@@ -395,17 +397,7 @@ export async function findSlipped(minAgeMs = 0, skipHeld = false): Promise<{ mis
   const now = Date.now();
   // minAgeMs: yalnızca bitişi bu kadar süre önce geçmiş bloklar (otomatik modda, kullanıcıya yanıt vermesi için süre tanır)
   const cutoff = now - minAgeMs;
-  const rows = await all<{
-    event_id: string;
-    task_id: string;
-    title: string;
-    start_ms: number;
-    end_ms: number;
-    outcome: string | null;
-    duration_min: number;
-    cat: string;
-    future: number;
-  }>(
+  const rows = await all<SlipRow>(
     `SELECT e.id AS event_id, t.id AS task_id, t.title, e.start_ms, e.end_ms, o.outcome,
        COALESCE((SELECT u.duration_min FROM task_user u WHERE u.task_id = t.id AND u.user_id = @me), t.duration_min) AS duration_min, COALESCE(p.area, 'genel') AS cat,
        (SELECT (COALESCE(SUM(f.end_ms - f.start_ms), 0) / 60000)::int FROM events f
@@ -416,13 +408,15 @@ export async function findSlipped(minAgeMs = 0, skipHeld = false): Promise<{ mis
        AND (
          (e.end_ms < ? AND e.end_ms > ?)
          OR EXISTS (SELECT 1 FROM events x WHERE x.user_id = e.user_id AND x.deleted = 0 AND x.auto_plan = 0
-                    AND x.start_ms < e.end_ms AND x.end_ms > e.start_ms)
+                    AND x.all_day = 0 AND x.start_ms < e.end_ms AND x.end_ms > e.start_ms)
        )
        AND (o.outcome IS NULL OR o.outcome IN ('skipped', 'partial'))
        AND (? = 0 OR NOT EXISTS (SELECT 1 FROM plan_hold h WHERE h.event_id = e.id AND h.user_id = @me))
      ORDER BY e.start_ms`,
     [now, cutoff, now - 7 * 864e5, skipHeld ? 1 : 0],
   );
+  const known = new Set(rows.map((r) => r.event_id));
+  for (const r of await overrun(now, skipHeld)) if (!known.has(r.event_id)) rows.push(r);
   if (!rows.length) return { missed: [], taskIds: [] };
   const insight = await getInsight();
   const live = rows.filter((r) => adjustEstimate(r.duration_min, insight.multiplierFor(r.cat)) - Number(r.future) >= 5);
@@ -439,6 +433,47 @@ export async function findSlipped(minAgeMs = 0, skipHeld = false): Promise<{ mis
   };
 }
 
+type SlipRow = {
+  event_id: string;
+  task_id: string;
+  title: string;
+  start_ms: number;
+  end_ms: number;
+  outcome: string | null;
+  duration_min: number;
+  cat: string;
+  future: number;
+};
+
+/** Planlanandan uzun süren odak oturumunun üstüne bindiği bloklar. */
+async function overrun(now: number, skipHeld: boolean): Promise<SlipRow[]> {
+  const [focus, blocks] = await Promise.all([
+    all<{ task_id: string; started_at: string; minutes: number }>(
+      "SELECT task_id, started_at, minutes FROM focus_sessions WHERE user_id = @me AND task_id IS NOT NULL AND abandoned = 0 AND started_at >= ?",
+      [new Date(now - 864e5).toISOString()],
+    ),
+    all<SlipRow & { held: number }>(
+      `SELECT e.id AS event_id, t.id AS task_id, t.title, e.start_ms, e.end_ms, o.outcome,
+         COALESCE((SELECT u.duration_min FROM task_user u WHERE u.task_id = t.id AND u.user_id = @me), t.duration_min) AS duration_min,
+         COALESCE(p.area, 'genel') AS cat,
+         (SELECT (COALESCE(SUM(f.end_ms - f.start_ms), 0) / 60000)::int FROM events f
+           WHERE f.task_id = t.id AND f.user_id = @me AND f.deleted = 0 AND f.id <> e.id AND f.end_ms > ?) AS future,
+         (SELECT COUNT(*)::int FROM plan_hold h WHERE h.event_id = e.id AND h.user_id = @me) AS held
+       FROM events e JOIN tasks t ON t.id = e.task_id LEFT JOIN projects p ON p.id = t.project_id
+         LEFT JOIN block_outcomes o ON o.event_id = e.id AND o.user_id = @me
+       WHERE e.user_id = @me AND e.deleted = 0 AND e.auto_plan = 1 AND t.status = 'todo' AND ${VISIBLE}
+         AND e.start_ms > ? AND e.start_ms < ?`,
+      [now, now - 864e5, now + 864e5],
+    ),
+  ]);
+  const ids = overrunBlocks(
+    blocks.map((b) => ({ eventId: b.event_id, taskId: b.task_id, startMs: Number(b.start_ms), endMs: Number(b.end_ms) })),
+    focus.map((f) => ({ taskId: f.task_id, startMs: Date.parse(f.started_at), endMs: Date.parse(f.started_at) + f.minutes * MIN })),
+    now,
+  );
+  return blocks.filter((b) => ids.includes(b.event_id) && b.outcome === null && !(skipHeld && b.held));
+}
+
 export type CatchUpProposal = ReplanProposal & { unplanned: PlanResult["unplanned"] };
 
 /**
@@ -448,11 +483,11 @@ export type CatchUpProposal = ReplanProposal & { unplanned: PlanResult["unplanne
 export async function catchUpProposal(minAgeMs = 0, skipHeld = false): Promise<CatchUpProposal> {
   const { missed, taskIds } = await findSlipped(minAgeMs, skipHeld);
   if (!missed.length) return { items: [], drops: [], creates: [], moved: 0, unplanned: [] };
-  const r = await autoPlan({ taskIds, dryRun: true, countUnansweredPast: false });
+  const r = await autoPlan({ taskIds, dryRun: true, countUnansweredPast: false, ignoreEventIds: missed.map((m) => m.eventId) });
   return { ...buildProposal(missed, r.planned, r.unplanned), unplanned: r.unplanned };
 }
 
-export type CatchUpPayload = { drops: string[]; creates: { taskId: string; start: string; end: string; part?: string }[] };
+export type CatchUpPayload = { drops: string[]; creates: { taskId: string; start: string; end: string; part?: string; reason?: string }[] };
 
 /** Onaylanan öneri artık geçerli değil (arada plan, takvim ya da zaman değişti). */
 export class ProposalChanged extends Error {
@@ -490,7 +525,7 @@ export async function applyCatchUp(
   }
   const s = await getSettings();
   if (creates.length) {
-    const slots = await freeSlots(now - GRACE_MS, s.planDays);
+    const slots = await freeSlots(now - GRACE_MS, s.planDays, missed.map((m) => m.eventId));
     for (const c of creates) if (!slots.some((x) => x.start <= c.s && c.e <= x.end)) throw new ProposalChanged();
   }
 
@@ -498,6 +533,8 @@ export async function applyCatchUp(
   const snap = emptySnapshot("yenidenplan", "");
   const bumped = new Set<string>();
   for (const m of open) {
+    // Henüz başlamamış (takvimle çakıştığı için taşınan) blok "yapılmadı" ya da erteleme sayılmaz.
+    const missedByUser = m.startMs <= now;
     const t = await get<{ energy: string | null }>("SELECT energy FROM tasks t WHERE t.id = ? AND " + VISIBLE, [m.taskId]);
     const old = opts.undo
       ? await get<{ title: string; description: string; location: string; calendar_id: string; color_id: string | null; reminder_min: number | null }>(
@@ -506,13 +543,13 @@ export async function applyCatchUp(
         )
       : undefined;
     const link = opts.undo ? await get<{ id: string }>("SELECT id FROM tasks WHERE id = ? AND event_id = ?", [m.taskId, m.eventId]) : undefined;
-    const ins = await run(
+    const ins = !missedByUser ? { changes: 0 } : await run(
       `INSERT INTO block_outcomes (id, user_id, event_id, task_id, planned_min, actual_min, estimate_min, outcome, energy, start_ms, created_at)
        VALUES (?, @me, ?, ?, ?, 0, 0, 'skipped', ?, ?, ?) ON CONFLICT (user_id, event_id) DO NOTHING`,
       [uid(), m.eventId, m.taskId, Math.max(5, Math.round((m.endMs - m.startMs) / MIN)), t?.energy ?? null, m.startMs, nowIso()],
     );
     if (ins.changes) snap.outcomes.push(m.eventId);
-    if (!bumped.has(m.taskId)) {
+    if (missedByUser && !bumped.has(m.taskId)) {
       bumped.add(m.taskId);
       await bumpPostponed(m.taskId);
       snap.bumped.push(m.taskId);
@@ -550,7 +587,7 @@ export async function applyCatchUp(
       [c.taskId],
     );
     if (!t) continue;
-    const ev = await createPlannedBlock(t, c.s, c.e, c.part, s.reminderMin);
+    const ev = await createPlannedBlock(t, c.s, c.e, c.part, s.reminderMin, c.reason);
     snap.created.push(ev.id);
     if (!first.has(t.id)) first.set(t.id, ev.id);
     planned.push({ taskId: t.id, title: t.title, start: new Date(c.s).toISOString(), end: new Date(c.e).toISOString(), late: false, part: c.part });
@@ -569,23 +606,6 @@ export async function applyCatchUp(
 }
 
 /**
- * Otomatik mod: kayan işleri onay beklemeden yeniden planlar, geri alma görüntüsünü saklar.
- * Yalnızca görev bloklarına dokunur (Google'daki diğer etkinlikler olduğu gibi kalır). Kayan iş yoksa null.
- * Bitişi yeni geçmiş bloklar için `minAgeMs` kadar beklenir; kullanıcı Bitti/Yarım diyebilsin.
- */
-export async function autoReplan(minAgeMs: number): Promise<{ undoId: string; label: string; moved: number } | null> {
-  const p = await catchUpProposal(minAgeMs, true);
-  if (!p.items.length || (!p.drops.length && !p.creates.length)) return null;
-  try {
-    const r = await applyCatchUp({ drops: p.drops, creates: p.creates }, { minAgeMs, undo: true });
-    return r.undoId ? { undoId: r.undoId, label: r.label ?? "Plan güncellendi", moved: r.moved } : null;
-  } catch (e) {
-    if (e instanceof ProposalChanged) return null; // sonraki tick'te yeniden denenir
-    throw e;
-  }
-}
-
-/**
  * Kendini onarma: takvim değişince ya da blok kayınca planı düzeltir.
  * Küçük değişiklik (aynı gün, sıra korunur, en fazla 2 saat ve 3 blok) her modda kendiliğinden yapılır;
  * büyük değişiklik (başka güne taşıma, 3'ten çok blok) yalnızca otomatik modda uygulanır, öneri modunda ekranda önerilir.
@@ -593,19 +613,7 @@ export async function autoReplan(minAgeMs: number): Promise<{ undoId: string; la
 export async function selfHeal(minAgeMs: number, mode: "oneri" | "otomatik") {
   const p = await catchUpProposal(minAgeMs, true);
   if (!p.items.length || (!p.drops.length && !p.creates.length)) return null;
-  const today = dateKey(new Date());
-  const sameDay = p.items.every(
-    (i) =>
-      i.to.length > 0 &&
-      i.to.every((t) => dateKey(new Date(t.start)) === today) &&
-      i.from.every((f) => dateKey(new Date(f)) === today),
-  );
-  let maxShift = 0;
-  for (const i of p.items) {
-    const old = i.from[0];
-    for (const t of i.to) maxShift = Math.max(maxShift, Math.abs(Date.parse(t.start) - old));
-  }
-  const small = sameDay && p.creates.length > 0 && p.creates.length <= 3 && p.drops.length <= 3 && maxShift <= 2 * 3_600_000 && p.unplanned.length === 0;
+  const small = isSmallChange(p, p.unplanned.length, await subjectiveDate(Date.now()));
   if (mode !== "otomatik" && !small) return null;
   try {
     const r = await applyCatchUp({ drops: p.drops, creates: p.creates }, { minAgeMs, undo: true });

@@ -79,6 +79,8 @@ export function planningWindows(inp: WindowInput): Slot[] {
     const sl = inp.sleep?.(dateKey(day));
     if (sl) {
       start = Math.max(start, sl.wakeMs);
+      // Uyanmadan önce açılmış gün kaydında uyanıklık süresi gece saatinden sayılmaz.
+      if (st && !st.endMs && st.startMs < sl.wakeMs) end = sl.hardStopMs;
       end = Math.min(end, sl.hardStopMs);
     }
     if (end - start < STEP) continue;

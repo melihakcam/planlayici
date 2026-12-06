@@ -276,7 +276,7 @@ async function tickUser(now: number) {
   if (allowStrict) {
     try {
       const r = await selfHeal(AUTO_GRACE, s.planMode);
-      if (r)
+      if (r && (s.planMode === "otomatik" || s.autoReschedule))
         out.push({
           strict: true,
           key: `replan:${r.undoId}`,

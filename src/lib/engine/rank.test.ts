@@ -89,3 +89,8 @@ test("gerçek profil ile birlikte çalışır", () => {
   const r = rankTasks([{ id: 1, energy: "derin", title: "Rapor" }], { ...ctx, profile });
   assert.equal(r[0].task.title, "Rapor");
 });
+
+test("gecikmiş iş öncelikli ve en önemli işlerin de üstündedir", () => {
+  const r = rankTasks([{ id: "onemli", priority: 1, top: true, plannedToday: true, due: "2026-12-03" }, { id: "gecmis", priority: 4, due: "2026-12-02" }], ctx);
+  assert.equal(r[0].task.id, "gecmis");
+});

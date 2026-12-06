@@ -72,7 +72,8 @@ export function scoreTask<T extends RankTask>(task: T, ctx: RankContext = {}): R
     const d = dueDays(task.due, dayMs);
     if (d !== null) {
       if (d < 0) {
-        score += 40 + Math.min(10, -d * 2);
+        // gecikmiş iş her zaman en üstte
+        score += 200 + Math.min(10, -d * 2);
         reasons.push(`Son tarihi ${-d} gün önce geçti`);
       } else if (d === 0) {
         score += 38;

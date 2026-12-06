@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 // @ts-ignore node dosya uzantısı ister, tsc istemez
 import { clipWindowToSleep, estimateSleep, median, oneOffShifts, withTravel } from "./daymodel.ts";
 // @ts-ignore node dosya uzantısı ister, tsc istemez
-import { planningWindows } from "./window.ts";
+import { planningWindows, subtractBusy } from "./window.ts";
+// @ts-ignore node dosya uzantısı ister, tsc istemez
+import { shiftToWake } from "./shift.ts";
 
 const at = (y: number, mo: number, d: number, h = 0, mi = 0) => new Date(y, mo - 1, d, h, mi).getTime();
 const H = 3_600_000;
@@ -114,4 +116,42 @@ test("yol süresi ilk bloktan önce ve son bloktan sonra eklenir, ardışık der
   ]);
   assert.deepEqual(withTravel(school, 0), []);
   assert.ok(30 * MIN === 30 * MIN && H > 0);
+});
+
+test("sabah kaydırması: gece 00:30'da güne başla basılsa da hiçbir blok 00:30-04:00 arasına gitmez", () => {
+  const state = { startMs: at(2026, 12, 7, 0, 30), endMs: null };
+  const sleep = estimateSleep({ date: "2026-12-07", samples: [], settings: { bedtime: "23:30", wake: "08:00" }, todayState: state });
+  assert.equal(sleep.wakeMs, at(2026, 12, 7, 8));
+  const free = planningWindows({
+    fromMs: at(2026, 12, 7, 0, 30),
+    days: 1,
+    fallback: () => ({ start: "00:00", end: "23:59" }),
+    dayStates: new Map([["2026-12-07", state]]),
+    sleep: () => sleep,
+  });
+  const blocks = [0, 1, 2].map((i) => ({ id: String(i), startMs: at(2026, 12, 6, 18 + i), endMs: at(2026, 12, 6, 19 + i) }));
+  const r = shiftToWake({ blocks, free, anchorMs: at(2026, 12, 7, 0, 30), bufferMs: 0 });
+  assert.equal(r.moves.length, 3);
+  for (const m of r.moves) assert.ok(m.toStart >= at(2026, 12, 7, 8) && m.toEnd <= at(2026, 12, 7, 23));
+});
+
+test("sabah kaydırması: güne sığmayan blok geceye atılmaz", () => {
+  const free = [{ start: at(2026, 12, 7, 22), end: at(2026, 12, 7, 23) }];
+  const blocks = [0, 1].map((i) => ({ id: String(i), startMs: at(2026, 12, 7, 9 + i), endMs: at(2026, 12, 7, 10 + i) }));
+  const r = shiftToWake({ blocks, free, anchorMs: at(2026, 12, 7, 22), bufferMs: 0 });
+  assert.equal(r.moves.length, 1);
+  assert.deepEqual(r.unfit, ["1"]);
+});
+
+test("vardiya ve yol tamponu planlanabilir zamandan düşer; ayrı vardiyaların her birine yol eklenir", () => {
+  const work = [
+    { start: at(2026, 12, 7, 9), end: at(2026, 12, 7, 12) },
+    { start: at(2026, 12, 7, 17), end: at(2026, 12, 7, 20) },
+  ];
+  const free = subtractBusy([{ start: at(2026, 12, 7, 8), end: at(2026, 12, 7, 23) }], [...work, ...withTravel(work, 30)]);
+  assert.deepEqual(free, [
+    { start: at(2026, 12, 7, 8), end: at(2026, 12, 7, 8, 30) },
+    { start: at(2026, 12, 7, 12, 30), end: at(2026, 12, 7, 16, 30) },
+    { start: at(2026, 12, 7, 20, 30), end: at(2026, 12, 7, 23) },
+  ]);
 });

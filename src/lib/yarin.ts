@@ -1,7 +1,9 @@
 import { addDays, all, get, nowIso, parseYmd, run, ymd } from "./db";
 import { emptySnapshot, type UndoSnapshot } from "./engine/undo";
 import { ceilStep, MIN } from "./engine/window";
-import { shiftToWake, unionSlots, type ShiftMove } from "./engine/shift";
+import { shiftToWake, type ShiftMove } from "./engine/shift";
+import { formatMinutes } from "./engine/capacity";
+import { suggestDay } from "./engine/place";
 import { updateEvent } from "./events";
 import { dayBounds, getDayState } from "./gun";
 import { autoPlan, freeSlots, placeBlocks, type PlannedBlock } from "./scheduler";
@@ -53,7 +55,7 @@ export async function previewTomorrow(now = Date.now()): Promise<TomorrowPlan> {
   return { date: t.date, fromMs: t.fromMs, planned: res.planned, unplanned: res.unplanned, plannedMin, existing, plannedAt: plan?.planned_at ?? null };
 }
 
-export type PlacementInput = { taskId: string; start: string; end: string; part?: string };
+export type PlacementInput = { taskId: string; start: string; end: string; part?: string; reason?: string };
 
 /**
  * Önerilen yerleşimi aynen uygular. Öneri arada geçersiz olduysa (plan, takvim ya da zaman değişti) hiçbir şey
@@ -63,7 +65,7 @@ export async function applyTomorrow(input: PlacementInput[], opts: { undo?: bool
   const now = opts.now ?? Date.now();
   const t = await tomorrowBounds(now);
   const s = await getSettings();
-  const creates = input.map((c) => ({ taskId: String(c.taskId), start: Date.parse(c.start), end: Date.parse(c.end), part: c.part })).sort((a, b) => a.start - b.start);
+  const creates = input.map((c) => ({ taskId: String(c.taskId), start: Date.parse(c.start), end: Date.parse(c.end), part: c.part, reason: c.reason })).sort((a, b) => a.start - b.start);
   for (let i = 0; i < creates.length; i++) {
     const c = creates[i];
     if (!Number.isFinite(c.start) || !Number.isFinite(c.end) || c.end - c.start < 5 * MIN) throw new PlanChanged();
@@ -131,7 +133,7 @@ export async function autoTomorrow(now = Date.now()) {
     return null;
   }
   try {
-    const r = await applyTomorrow(p.planned.map((b) => ({ taskId: b.taskId, start: b.start, end: b.end, part: b.part })), { undo: true, now });
+    const r = await applyTomorrow(p.planned.map((b) => ({ taskId: b.taskId, start: b.start, end: b.end, part: b.part, reason: b.reason })), { undo: true, now });
     return { ...r, count: new Set(r.planned.map((b) => b.taskId)).size };
   } catch (e) {
     if (e instanceof PlanChanged) return null;
@@ -143,7 +145,11 @@ export async function autoTomorrow(now = Date.now()) {
 // Güne başla'dan sonra: planlanan blokları gerçek uyanma saatine kaydır
 // ---------------------------------------------------------------------------
 
-export type ShiftProposal = { moves: (ShiftMove & { title: string })[]; unfit: string[] };
+export type ShiftProposal = {
+  moves: (ShiftMove & { title: string })[];
+  /** Bugüne sığmayan bloklar: nedeni ve önerilen gün */
+  unfit: { id: string; title: string; reason: string; suggestedDate?: string }[];
+};
 
 /** Bugünün (öznel gün) yanıtlanmamış, planlayıcının yerleştirdiği görev blokları. */
 async function todaysAutoBlocks(startMs: number, endMs: number) {
@@ -166,15 +172,18 @@ export async function shiftProposal(now = Date.now()): Promise<ShiftProposal> {
   const s = await getSettings();
   const anchor = ceilStep(Math.max(state.startMs, now));
   const buffer = s.bufferMin * MIN;
-  // Blokların kendi yerleri de boş sayılır; sabit iskelet ve diğer etkinlikler dolu kalır.
-  const free = await freeSlots(anchor, 1);
-  const own = blocks.map((x) => ({ start: Number(x.start_ms) - buffer, end: Number(x.end_ms) + buffer }));
-  const merged = unionSlots(free, own)
-    .map((x) => ({ start: Math.max(x.start, anchor), end: x.end }))
-    .filter((x) => x.end - x.start >= 15 * MIN);
-  const r = shiftToWake({ blocks: blocks.map((x) => ({ id: x.id, startMs: Number(x.start_ms), endMs: Number(x.end_ms) })), free: merged, anchorMs: anchor, bufferMs: buffer });
+  // Blokların kendi yerleri dolu sayılmaz; sabit iskelet, diğer etkinlikler ve uyku penceresi dolu kalır.
+  const ids = blocks.map((x) => x.id);
+  const free = await freeSlots(anchor, 1, ids);
+  const r = shiftToWake({ blocks: blocks.map((x) => ({ id: x.id, startMs: Number(x.start_ms), endMs: Number(x.end_ms) })), free, anchorMs: anchor, bufferMs: buffer });
   const title = new Map(blocks.map((x) => [x.id, x.title]));
-  return { moves: r.moves.map((m) => ({ ...m, title: title.get(m.id) ?? "" })), unfit: r.unfit };
+  const later = r.unfit.length ? await freeSlots(anchor, 8, ids) : [];
+  const unfit = r.unfit.map((id) => {
+    const x = blocks.find((v) => v.id === id)!;
+    const len = Number(x.end_ms) - Number(x.start_ms);
+    return { id, title: x.title, reason: `bugün ${formatMinutes(Math.round(len / MIN))} eksik zaman`, suggestedDate: suggestDay(later, len, addDays(parseYmd(b.date), 1).getTime()) };
+  });
+  return { moves: r.moves.map((m) => ({ ...m, title: title.get(m.id) ?? "" })), unfit };
 }
 
 /**
