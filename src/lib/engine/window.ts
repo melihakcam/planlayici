@@ -130,7 +130,7 @@ export function skeletonBusy(inp: SkeletonInput): Slot[] {
 }
 
 /** Pencerelerden dolu aralıkları (tampon payıyla) çıkarıp boş aralıkları döndürür. */
-export function subtractBusy(windows: Slot[], busy: Slot[], bufferMs = 0, minMs = STEP): Slot[] {
+export function subtractBusy(windows: Slot[], busy: Slot[], bufferMs = 0, minMs = STEP, step = STEP): Slot[] {
   const b = busy.map((x) => ({ start: x.start - bufferMs, end: x.end + bufferMs })).sort((x, y) => x.start - y.start);
   const out: Slot[] = [];
   for (const w of windows) {
@@ -142,7 +142,7 @@ export function subtractBusy(windows: Slot[], busy: Slot[], bufferMs = 0, minMs 
     }
     if (w.end > ws) out.push({ start: ws, end: w.end });
   }
-  return out.map((s) => ({ start: ceilStep(s.start), end: s.end })).filter((s) => s.end - s.start >= minMs);
+  return out.map((s) => ({ start: Math.ceil(s.start / step) * step, end: s.end })).filter((s) => s.end - s.start >= minMs);
 }
 
 export type HourWindow = { startHour: number; hours: number };

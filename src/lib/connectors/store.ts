@@ -115,7 +115,7 @@ async function applyItems(service: ServiceId, items: ConnectorItem[]) {
     try {
       let localId: string;
       if (it.kind === "task") {
-        const t = await createTask({ title: it.title, due: it.due ?? null, notes: `Kaynak: ${it.url}` });
+        const t = await createTask({ title: it.title, due: it.due ?? null, notes: `Kaynak: ${it.url}`, auto_queue: 1 });
         localId = t.id;
         if (it.done) await updateTask(t.id, { status: "done" });
       } else {

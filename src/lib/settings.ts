@@ -86,6 +86,12 @@ export type Settings = {
     eveningTime: string;
     /** Otomatik planlanan blok bitince "Bitti / Yarım / Yapmadım" */
     blockEnd: boolean;
+    /** Bitişten 5 dk önce "toparlan" */
+    wrapUp: boolean;
+    /** Gün içinde kısa boşluk oluşunca iş öner */
+    gaps: boolean;
+    /** Pazar haftalık gözden geçirme saati ("" = kapalı) */
+    reviewTime: string;
     /** Sessiz saatler; gün başlatılmış ve sürüyorsa (düzensiz uyku) uyanık sayılır, bildirim gelir */
     quiet: { from: string; to: string } | null;
     /** Güne başla basılmadıysa özet ve plan bildirimlerinin başlayabileceği en geç saat */
@@ -141,6 +147,9 @@ export const DEFAULT_SETTINGS: Settings = {
     evening: true,
     eveningTime: "21:00",
     blockEnd: true,
+    wrapUp: false,
+    gaps: false,
+    reviewTime: "19:00",
     quiet: { from: "00:30", to: "07:30" },
     latestWake: "11:00",
   },
@@ -199,6 +208,9 @@ export function normalizeTwin(raw: unknown): Settings["twin"] {
     evening: flag(r.evening, d.evening),
     eveningTime: hmOr(r.eveningTime, d.eveningTime),
     blockEnd: flag(r.blockEnd, d.blockEnd),
+    wrapUp: flag(r.wrapUp, d.wrapUp),
+    gaps: flag(r.gaps, d.gaps),
+    reviewTime: r.reviewTime === "" ? "" : hmOr(r.reviewTime, d.reviewTime),
     quiet: q === null ? null : q === undefined ? d.quiet : { from: hmOr(q.from, d.quiet!.from), to: hmOr(q.to, d.quiet!.to) },
     latestWake: hmOr(r.latestWake, d.latestWake),
   };

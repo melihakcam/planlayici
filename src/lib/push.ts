@@ -10,6 +10,8 @@ import { getDayState } from "./gun";
 import { generateBrief, getBrief, type BriefKey } from "./ozet";
 import { weekRange } from "./projects";
 import { selfHeal } from "./scheduler";
+import { currentGap } from "./bosluk";
+import { applyQueue } from "./kuyruk";
 import { distributeWeek } from "./sessions";
 import { getSettings } from "./settings";
 import { pruneUndo } from "./undo";
@@ -181,7 +183,7 @@ async function tickUser(now: number) {
   }>(
     `SELECT e.id, e.title, e.location, e.start_ms, e.end_ms, e.calendar_id, e.series_id
      FROM events e JOIN calendars c ON c.id = e.calendar_id AND c.user_id = e.user_id
-     WHERE e.user_id = @me AND e.deleted = 0 AND e.all_day = 0 AND c.selected = 1 AND e.start_ms > ? AND e.start_ms < ?`,
+     WHERE e.user_id = @me AND e.deleted = 0 AND e.all_day = 0 AND c.selected = 1 AND NOT (e.auto_plan = 1 AND e.task_id IS NOT NULL) AND e.start_ms > ? AND e.start_ms < ?`,
     [now - LOOKBACK, now + 120 * M],
   );
   for (const e of events) {
@@ -204,6 +206,38 @@ async function tickUser(now: number) {
           },
     );
   }
+
+  // 1a0) Görev blokları: başlarken ve (istenirse) bitişten 5 dk önce
+  if (n.sessions || n.wrapUp) {
+    const blocks = await all<{ id: string; title: string; start_ms: number; end_ms: number }>(
+      `SELECT e.id, e.title, e.start_ms, e.end_ms FROM events e JOIN tasks t ON t.id = e.task_id
+       WHERE e.user_id = @me AND e.deleted = 0 AND e.all_day = 0 AND e.auto_plan = 1 AND t.status = 'todo' AND e.start_ms <= ? AND e.end_ms > ?`,
+      [now, now - LOOKBACK],
+    );
+    for (const b of blocks) {
+      const start = Number(b.start_ms);
+      const end = Number(b.end_ms);
+      if (n.sessions && dueAt(start, now))
+        out.push({ strict: false, key: `basla:${b.id}:${start}`, title: `Şimdi: ${b.title}`, body: `${hm(start)}–${hm(end)}`, url: "/", tag: b.id });
+      if (n.wrapUp && end > now && dueAt(end - 5 * M - 2 * M, now))
+        out.push({ strict: false, key: `toparla:${b.id}:${end}`, title: `Toparlan: ${b.title}`, body: `${hm(end)}'te bitiyor.`, url: "/", tag: b.id });
+    }
+  }
+
+  // 1a1) Kısa boşluk önerisi
+  if (n.gaps && allowStrict) {
+    try {
+      const gap = await currentGap(now);
+      if (gap)
+        out.push({ strict: true, key: `bosluk:${Math.floor(gap.end / M)}`, title: `${gap.dakika} dk'n var`, body: gap.items[0].title, url: "/", tag: "bosluk" });
+    } catch (e) {
+      console.error("[tick] boşluk", (e as Error).message);
+    }
+  }
+
+  // 1a2) Pazar haftalık gözden geçirme
+  if (n.reviewTime && new Date(now).getDay() === 0 && dueAt(at(today, n.reviewTime), now, WIDE_LOOKBACK) && allowStrict)
+    out.push({ strict: true, key: `gozden:${today}`, title: "Haftayı gözden geçirelim", body: "4 kısa adım: geçen hafta, taşınanlar, hedefler, sıkışık günler.", url: "/haftalik", tag: "gozden" });
 
   // 1a) Çıkış saati: yol süresi olan ders ya da vardiya için evden çıkmadan hemen önce
   if (n.exit) {
@@ -309,15 +343,20 @@ async function tickUser(now: number) {
     }
   }
 
-  // 3b2) Otomatik modda haftanın ilk günü saat hedefleri günlere dağıtılır.
-  const week = await weekRange(new Date(now));
-  if (s.planMode === "otomatik" && allowStrict && ymd(week.start) === today && (await claim(`hedef:${today}`))) {
+  // 3b2) Otomatik modda her gün: bekleyen işler plana girer, haftalık hedef açığı kalan günlere dağıtılır.
+  if (s.planMode === "otomatik" && allowStrict) {
     try {
-      const r = await distributeWeek();
-      if (r.placed.length)
-        out.push({ strict: true, key: `hedef-bildirim:${today}`, title: "Haftan planlandı", body: `${r.placed.length} oturum günlere dağıtıldı.`, url: "/planla", tag: "hedef" });
+      const q = await applyQueue();
+      if (q.count)
+        out.push({ strict: true, key: `kuyruk:${q.undoId}`, title: "Yeni işler plana girdi", body: `${q.count} blok eklendi · geri al`, url: `/?geri=${q.undoId}`, tag: "kuyruk" });
+      if (await claim(`hedef:${today}`)) {
+        const r = await distributeWeek();
+        const week = await weekRange(new Date(now));
+        if (r.placed.length && ymd(week.start) === today)
+          out.push({ strict: true, key: `hedef-bildirim:${today}`, title: "Haftan planlandı", body: `${r.placed.length} oturum günlere dağıtıldı.`, url: "/planla", tag: "hedef" });
+      }
     } catch (e) {
-      console.error("[tick] haftalık hedef", (e as Error).message);
+      console.error("[tick] plana alma", (e as Error).message);
     }
   }
 

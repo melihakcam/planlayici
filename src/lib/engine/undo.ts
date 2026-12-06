@@ -19,7 +19,7 @@ export type BlockSnap = {
   linked?: boolean;
 };
 
-export type UndoKind = "yenidenplan" | "yarin" | "kaydir";
+export type UndoKind = "yenidenplan" | "yarin" | "kaydir" | "kuyruk" | "denge";
 
 export type UndoSnapshot = {
   v: 1;

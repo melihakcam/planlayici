@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { api, fmtTime, useApi } from "@/lib/client";
 import { emitChanged, onChanged, toast } from "./toast";
 
-type Gun = { state: { date: string; startMs: number; endMs: number | null } | null; wakeHours: number };
+type Gun = { state: { date: string; startMs: number; endMs: number | null } | null; wakeHours: number; energy: "zinde" | "normal" | "yorgun" | null };
+const ENERJILER = [["zinde", "Zinde"], ["normal", "Normal"], ["yorgun", "Yorgun"]] as const;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -83,6 +84,20 @@ export default function GuneBasla() {
       <button className="btn-ghost" disabled={busy} onClick={() => call({ action: "end" }, "Gün bitti. Dinlen")}>
         <Moon size={16} /> Günü bitir
       </button>
+      <div className="flex w-full flex-wrap items-center gap-2" role="group" aria-label="Bugün nasıl hissediyorsun?">
+        <span className="muted text-sm">{gun.data.energy ? "Enerjin:" : "Bugün nasılsın?"}</span>
+        {ENERJILER.map(([id, ad]) => (
+          <button
+            key={id}
+            className={`min-h-11 ${gun.data!.energy === id ? "btn-primary" : "btn-ghost"}`}
+            aria-pressed={gun.data!.energy === id}
+            disabled={busy}
+            onClick={() => call({ action: "energy", level: id }, id === "yorgun" ? "Bugün yük hafifletilecek: derin işler öğleden sonraya" : "Not edildi")}
+          >
+            {ad}
+          </button>
+        ))}
+      </div>
     </section>
   );
 }

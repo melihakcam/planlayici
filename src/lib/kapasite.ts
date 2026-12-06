@@ -1,5 +1,7 @@
 import { addDays, parseYmd, ymd } from "./db";
 import { adjustEstimate, dayCapacity, scoreTask, type CapacityResult } from "./engine";
+import { enerjiSiniri } from "./engine/enerji-gun";
+import { energyBetween } from "./enerji";
 import { gunSiniri } from "./engine/sablon";
 import { templateDays } from "./sablonlar";
 import { listEvents } from "./events";
@@ -82,7 +84,8 @@ export async function dayCapacityFor(offset: number): Promise<DayCapacity> {
 
   const blocksTotal = items.filter((i) => i.blocked).reduce((a, i) => a + i.minutes, 0);
   let freeMin = Math.round(freeMs / 60_000) + blocksTotal;
-  const max = gunSiniri((await templateDays(mid(offset), mid(offset))).get(date), s.dailyMaxMinutes);
+  const energy = (await energyBetween(mid(offset), mid(offset))).get(date);
+  const max = enerjiSiniri(energy, gunSiniri((await templateDays(mid(offset), mid(offset))).get(date), s.dailyMaxMinutes));
   if (max !== null) freeMin = Math.min(freeMin, max / 60_000);
   // Süreler zaten çarpanla düzeltildi; çarpan burada 1 verilir.
   const capacity = dayCapacity(freeMin, items.map((i) => ({ minutes: i.minutes, energy: i.energy })), 1, DEEP_CAP_MIN);

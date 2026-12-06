@@ -1,4 +1,6 @@
-import { all } from "./db";
+import { addDays, all, parseYmd, ymd } from "./db";
+import { energyBetween } from "./enerji";
+import { uykuIliskisi } from "./engine/enerji-gun";
 import { analysisRecords } from "./analiz";
 import { completionRate, estimateDeviation } from "./engine";
 import { applyTwinOverrides, buildTwin, twinItems, twinLines, type TwinEstimate } from "./engine/twin";
@@ -61,7 +63,18 @@ export async function getTwin() {
     focusDays,
   });
   const profile = applyTwinOverrides(raw, s.twin);
-  return { profile, items: twinItems(profile, s.twin), lines: twinLines(profile) };
+  // Enerji cevabı ile o günün uyku süresi: önceki günün bitişinden bu günün başlangıcına
+  const energy = await energyBetween(from, now);
+  const answers = [...energy].flatMap(([date, enerji]) => {
+    const today = states.get(date);
+    const prev = states.get(ymd(addDays(parseYmd(date), -1)));
+    if (!today || !prev?.endMs) return [];
+    const uykuSaat = (today.startMs - prev.endMs) / 3_600_000;
+    return uykuSaat >= 2 && uykuSaat <= 14 ? [{ enerji, uykuSaat }] : [];
+  });
+  const sleepLine = uykuIliskisi(answers);
+  const lines = twinLines(profile);
+  return { profile, items: twinItems(profile, s.twin), lines: sleepLine ? [...lines, sleepLine] : lines };
 }
 
 /** Süre sapmaları (son 90 gün): alan ve proje başına, elle düzeltmeler dahil. */

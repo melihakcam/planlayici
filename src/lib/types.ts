@@ -66,6 +66,13 @@ export type Task = {
   energy: "derin" | "hafif" | null;
   /** Kaç kez ertelendi ya da yapılmadan devredildi */
   postponed: number;
+  /** Son tarihli hazırlık işi: başvuru, sınav ya da ödev teslimi */
+  kind?: "basvuru" | "sinav" | "teslim" | null;
+  /** Konu ya da bölüm sayısı */
+  units?: number | null;
+  course_id?: string | null;
+  /** 1 = kendiliğinden plana girer, -1 = girmesin */
+  auto_queue?: number;
   /** Görevi oluşturan kullanıcı */
   user_id: string;
   /** null = oluşturan, kullanıcı id'si ya da "ikimiz" */

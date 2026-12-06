@@ -82,6 +82,7 @@ export default function InboxPage() {
           time_pref: prefOf(p),
           energy: p.energy,
           assignee,
+          auto_queue: 1,
         },
       });
       await done(it.id);

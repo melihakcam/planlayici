@@ -1,5 +1,6 @@
 import { all, batch, get, me, nowIso, parseYmd, run, uid, ymd } from "./db";
 import { restoreStatements, type TaskSnapshot } from "./engine/restore";
+import { HAZIRLIK_VARSAYILAN_DK, turMu } from "./engine/geriye";
 import { deleteEvent, dropFutureBlocksAll } from "./events";
 import { TIME_PREFS, type Task, type TimePref } from "./types";
 import { listUsers } from "./users";
@@ -26,6 +27,10 @@ export type TaskInput = Partial<
     | "time_pref"
     | "assignee"
     | "energy"
+    | "kind"
+    | "units"
+    | "course_id"
+    | "auto_queue"
   >
 >;
 
@@ -162,6 +167,11 @@ const cleanChunk = (v: unknown) => {
 };
 const cleanPref = (v: unknown): TimePref | null => (typeof v === "string" && v in TIME_PREFS ? (v as TimePref) : null);
 
+const cleanUnits = (v: unknown) => {
+  const n = Math.round(Number(v));
+  return n >= 1 ? Math.min(100, n) : null;
+};
+
 /** Atama: boş (oluşturan), "ikimiz" ya da var olan bir kullanıcı. */
 async function cleanAssignee(v: unknown): Promise<string | null> {
   if (v === "ikimiz") return "ikimiz";
@@ -206,9 +216,9 @@ export async function createTask(input: TaskInput): Promise<Task> {
   await assertProjectVisibleToAll(input.project_id, me(), assignee);
   await run(
     `INSERT INTO tasks (id, user_id, assignee, title, notes, priority, due, duration_min, status, repeat, project_id, parent_id,
-       chunk_min, no_split, time_pref, energy, created_at)
+       chunk_min, no_split, time_pref, energy, kind, units, course_id, auto_queue, created_at)
      VALUES (@id, @me, @assignee, @title, @notes, @priority, @due, @duration_min, 'todo', @repeat, @project_id, @parent_id,
-       @chunk_min, @no_split, @time_pref, @energy, @created_at)`,
+       @chunk_min, @no_split, @time_pref, @energy, @kind, @units, @course_id, @auto_queue, @created_at)`,
     {
       id,
       assignee,
@@ -216,7 +226,7 @@ export async function createTask(input: TaskInput): Promise<Task> {
       notes: input.notes ?? "",
       priority: clampPriority(input.priority),
       due: input.due || null,
-      duration_min: Math.max(5, Number(input.duration_min) || 30),
+      duration_min: Math.max(5, Number(input.duration_min) || (turMu(input.kind) ? HAZIRLIK_VARSAYILAN_DK : 30)),
       repeat: input.repeat || null,
       project_id: input.project_id || null,
       parent_id: input.parent_id || null,
@@ -224,6 +234,10 @@ export async function createTask(input: TaskInput): Promise<Task> {
       no_split: input.no_split ? 1 : 0,
       time_pref: cleanPref(input.time_pref),
       energy: input.energy === "derin" || input.energy === "hafif" ? input.energy : null,
+      kind: turMu(input.kind) ? input.kind : null,
+      units: cleanUnits(input.units),
+      course_id: input.course_id || null,
+      auto_queue: input.auto_queue ? 1 : 0,
       created_at: nowIso(),
     },
   );
@@ -271,7 +285,8 @@ export async function updateTask(id: string, patch: TaskInput): Promise<Task> {
   await run(
     `UPDATE tasks SET title=@title, notes=@notes, priority=@priority, due=@due, duration_min=COALESCE(@duration_min, duration_min),
       status=@status, repeat=@repeat, project_id=@project_id,
-      chunk_min=@chunk_min, no_split=@no_split, time_pref=@time_pref, assignee=@assignee, completed_at=@completed_at WHERE id=@id`,
+      chunk_min=@chunk_min, no_split=@no_split, time_pref=@time_pref, assignee=@assignee, completed_at=@completed_at,
+      kind=@kind, units=@units, course_id=@course_id, auto_queue=@auto_queue WHERE id=@id`,
     {
       id,
       assignee,
@@ -287,6 +302,10 @@ export async function updateTask(id: string, patch: TaskInput): Promise<Task> {
       no_split: next.no_split ? 1 : 0,
       time_pref: cleanPref(next.time_pref),
       completed_at: completedAt,
+      kind: turMu(next.kind) ? next.kind : null,
+      units: cleanUnits(next.units),
+      course_id: next.course_id || null,
+      auto_queue: Math.sign(Number(next.auto_queue) || 0),
     },
   );
   // Tahmin açıkça değiştirildiyse kişiye özel kalan tahminler geçersizdir.

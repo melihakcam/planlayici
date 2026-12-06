@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from
 import AreaIcon from "@/components/AreaIcon";
 import CoachCard from "@/components/CoachCard";
 import HaftaOzet from "@/components/HaftaOzet";
+import HaftaGozden from "@/components/HaftaGozden";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ColumnChart, type Col } from "@/components/charts";
@@ -147,6 +148,8 @@ export default function WeekPage() {
           </section>
 
           {offset === 0 && <CoachCard />}
+          {offset === 0 && <HaftaGozden />}
+
           <HaftaOzet offset={offset} />
 
           {w.projects.length > 0 && (

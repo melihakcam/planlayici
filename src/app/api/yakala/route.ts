@@ -77,6 +77,7 @@ export async function POST(req: Request) {
           due: suggestion?.date ?? null,
           notes: item.url ?? undefined,
           duration_min: suggestion?.durationMin ?? 30,
+          auto_queue: 1,
         });
         await processInbox(item.id);
         taskTitle = task.title;

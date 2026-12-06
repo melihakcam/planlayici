@@ -143,6 +143,18 @@ export default function PushCard({ notify, onChange }: { notify: Notify; onChang
           <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.blockEnd} onChange={(e) => set({ blockEnd: e.target.checked })} />
         </label>
         <label className="flex min-h-11 items-center justify-between gap-3">
+          <span className="text-sm">Bitişten 5 dk önce &quot;toparlan&quot;</span>
+          <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.wrapUp} onChange={(e) => set({ wrapUp: e.target.checked })} />
+        </label>
+        <label className="flex min-h-11 items-center justify-between gap-3">
+          <span className="text-sm">Kısa boşlukta iş öner</span>
+          <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.gaps} onChange={(e) => set({ gaps: e.target.checked })} />
+        </label>
+        <label className="flex min-h-11 items-center justify-between gap-3">
+          <span className="text-sm">Pazar gözden geçirme saati (boş = kapalı)</span>
+          <input type="time" className="input w-28" value={notify.reviewTime} onChange={(e) => set({ reviewTime: e.target.value })} />
+        </label>
+        <label className="flex min-h-11 items-center justify-between gap-3">
           <span className="text-sm">Sabah özeti (Güne başla&apos;dan sonra)</span>
           <input type="checkbox" className="h-5 w-5 accent-violet-600" checked={notify.morning} onChange={(e) => set({ morning: e.target.checked })} />
         </label>

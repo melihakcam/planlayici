@@ -193,7 +193,7 @@ export async function planDay(date: string, windows: Window[], items: PlanItem[]
  * Haftalık saat hedeflerinin kalanını haftanın kalan günlerine dağıtır. Daha önce dağıtılmış, henüz başlamamış
  * oturumlar yenileriyle değişir; elle yerleştirilenler ve görev blokları olduğu gibi kalır.
  */
-export async function distributeWeek() {
+export async function distributeWeek(opts: { dryRun?: boolean } = {}) {
   const now = Date.now();
   const { end } = await weekRange(new Date(now));
   const old = await all<{ id: string; project_id: string; start_ms: number; end_ms: number }>(
@@ -237,7 +237,9 @@ export async function distributeWeek() {
   }));
   const unplaced = r.unplaced.map((u) => ({ title: byId.get(u.projectId)!.name, sessions: u.sessions }));
 
-  if (ids.length || placed.length) {
+  // gap: dağıtım, takvimde duran hedef oturumlarından fazlasını koyabiliyor (açık var)
+  const gap = placed.length - ids.length;
+  if (!opts.dryRun && (ids.length || placed.length)) {
     const ts = nowIso();
     await batch([
       ...ids.map((id) => ({ sql: "DELETE FROM events WHERE user_id = @me AND id = ?", args: [id] })),
@@ -248,5 +250,5 @@ export async function distributeWeek() {
       })),
     ]);
   }
-  return { placed, unplaced };
+  return { placed, unplaced, gap };
 }
