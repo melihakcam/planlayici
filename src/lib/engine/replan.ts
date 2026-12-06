@@ -14,7 +14,7 @@ export type Unplaced = { taskId: string; title: string; minutesLeft: number };
 
 export type ReplanProposal = {
   /** Görev başına: nereden → nereye */
-  items: { taskId: string; title: string; from: number[]; to: { start: string; end: string }[]; unplacedMin: number; reason?: string }[];
+  items: { taskId: string; title: string; from: number[]; to: { start: string; end: string }[]; unplacedMin: number; reason?: string; eventIds?: string[] }[];
   /** Takvimden kaldırılacak, yanıtlanmamış bloklar */
   drops: string[];
   /** Yeni yerleştirilecek bloklar (onayda aynen uygulanır) */
@@ -31,7 +31,7 @@ export function buildProposal(missed: MissedBlock[], placed: PlacedBlock[], unpl
       .map((p) => ({ start: p.start, end: p.end }))
       .sort((a, b) => a.start.localeCompare(b.start));
     const unplacedMin = unplaced.find((u) => u.taskId === taskId)?.minutesLeft ?? 0;
-    const item = { taskId, title: own[0].title, from: own.map((m) => m.startMs), to, unplacedMin };
+    const item = { taskId, title: own[0].title, from: own.map((m) => m.startMs), to, unplacedMin, eventIds: own.map((m) => m.eventId) };
     if (!own.some((m) => m.overrun)) return item;
     // Uzayan iş yüzünden yerinden olan işin nedeni: aynı günde mi kaydı, yer kalmadığı için başka güne mi gitti
     const away = unplacedMin > 0 || !to.length || to.some((t) => dayOf(Date.parse(t.start)) !== dayOf(own[0].startMs));

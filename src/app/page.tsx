@@ -3,21 +3,20 @@
 import { Star } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import BlockOutcome, { type OutcomeKey } from "@/components/BlockOutcome";
 import GunSonu from "@/components/GunSonu";
 import EventModal, { type EventDraft } from "@/components/EventModal";
 import GuneBasla from "@/components/GuneBasla";
-import KaydirCard from "@/components/KaydirCard";
 import UndoCard from "@/components/UndoCard";
-import ReplanCard from "@/components/ReplanCard";
+import PlanBandi, { type Kaydirma, type YenidenPlan } from "@/components/PlanBandi";
 import TaskItem from "@/components/TaskItem";
 import PlanKuyrugu, { type Bosluk, type Kuyruk } from "@/components/PlanKuyrugu";
-import RiskSecenekleri from "@/components/RiskSecenekleri";
 import { hedefYuzdesi } from "@/components/yeni/zaman";
-import Bento from "@/components/yeni/Bento";
 import GunHalkasi from "@/components/yeni/GunHalkasi";
-import RiskRozeti, { type RiskSeviyesi } from "@/components/yeni/RiskRozeti";
+import RiskRozeti from "@/components/yeni/RiskRozeti";
+import { riskHesapla } from "@/components/yeni/risk";
+import { selamla } from "@/components/yeni/selam";
 import ZamanNehri, { type NehirOgesi } from "@/components/yeni/ZamanNehri";
 import type { BlokTuru } from "@/components/yeni/zaman";
 import { oturumMu } from "@/lib/engine/oturum";
@@ -62,6 +61,11 @@ function TodayPage() {
   const inbox = useApi<unknown[]>("/api/inbox");
   const seri = useApi<SeriDurumu>("/api/seri");
   const outcomes = useApi<{ event_id: string; outcome: OutcomeKey }[]>(`/api/blok?from=${dayStart.getTime() - 6 * 3_600_000}&to=${addDays(dayStart, 1).getTime() + 6 * 3_600_000}`);
+  const gun = useApi<{ state: { startMs: number } | null }>("/api/gun");
+  const kaydirma = useApi<Kaydirma>("/api/kaydir");
+  const missed = status.data?.missed ?? 0;
+  const yeniplan = useApi<YenidenPlan>(missed > 0 ? "/api/yeniplan" : null);
+  const genis = useGenis();
   const [modal, setModal] = useState<{ event?: EventRow | null; draft?: EventDraft | null } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [detay, setDetay] = useState(false);
@@ -81,6 +85,9 @@ function TodayPage() {
     kapasite.reload();
     inbox.reload();
     seri.reload();
+    gun.reload();
+    kaydirma.reload();
+    yeniplan.reload();
   };
   useEffect(() => onChanged(reloadAll));
 
@@ -123,9 +130,10 @@ function TodayPage() {
   const taskDone = useMemo(() => new Set((tasks.data ?? []).filter((t) => t.status === "done").map((t) => t.id)), [tasks.data]);
   const todaysHabits = (habits.data ?? []).filter((h) => h.days.includes(String(new Date().getDay())));
 
+  const turuGorev = (t: Task): BlokTuru => (t.due && t.due <= addYmd(today, 1) ? "songun" : t.energy === "derin" ? "derin" : "is");
   const turu = (e: EventRow): BlokTuru => {
     const t = e.task_id ? tasks.data?.find((x) => x.id === e.task_id) : undefined;
-    if (t) return t.due && t.due <= addYmd(today, 1) ? "songun" : t.energy === "derin" ? "derin" : "is";
+    if (t) return turuGorev(t);
     if (e.calendar_id === "local:okul" || e.calendar_id === "local:kurs") return "ders";
     return isWorkTitle(e.title) ? "vardiya" : "is";
   };
@@ -136,32 +144,57 @@ function TodayPage() {
       .filter((x) => !timed.some((e) => e.start_ms === x.start && e.end_ms === x.end))
       .map((x) => ({ id: `sabit:${x.tur}:${x.start}`, baslangic: new Date(x.start), bitis: new Date(x.end), tur: x.tur, baslik: x.baslik, sabit: true })),
   ];
+  // Onay bekleyen bloklar (bekleyen yerleşim ve yeniden plan) halkada ve nehirde öneri olarak görünür
+  const oneriler = [...(kuyruk.data?.planned ?? []), ...(yeniplan.data?.creates ?? [])]
+    .filter((p) => ymd(new Date(p.start)) === today)
+    .map((p) => {
+      const t = tasks.data?.find((x) => x.id === p.taskId);
+      return { id: `oneri:${p.taskId}:${p.start}`, baslangic: new Date(p.start), bitis: new Date(p.end), tur: t ? turuGorev(t) : ("is" as BlokTuru), baslik: p.title, oneri: true };
+    });
   const gap = bosluk.data?.gap;
   const nehir: NehirOgesi[] = [
     ...blocks.filter((b) => b.tur !== "uyku").map((b) => ({ ...b, alt: `${fmtTime(b.baslangic)}–${fmtTime(b.bitis)}` })),
+    ...oneriler.map((o) => ({ ...o, alt: `${fmtTime(o.baslangic)}–${fmtTime(o.bitis)} · onay bekliyor` })),
     ...(gap
       ? [{ id: "bosluk", baslangic: new Date(gap.start), bitis: new Date(gap.start + gap.dakika * 60_000), tur: "is" as const, baslik: `${gap.dakika} dk boşluk`, alt: gap.items[0].title, oneri: true }]
       : []),
   ];
   const current = blocks.find((b) => b.tur !== "uyku" && b.baslangic.getTime() <= now && b.bitis.getTime() > now);
-  const next = blocks.filter((b) => b.tur !== "uyku" && b.baslangic.getTime() > now).sort((a, b) => a.baslangic.getTime() - b.baslangic.getTime())[0];
+  const next = [...blocks.filter((b) => b.tur !== "uyku").map((b) => ({ ...b, oneri: false })), ...oneriler]
+    .filter((b) => b.baslangic.getTime() > now)
+    .sort((a, b) => a.baslangic.getTime() - b.baslangic.getTime())[0];
   const currentEvent = timed.find((e) => e.id === current?.id);
   const open = (id: string) => {
     const e = timed.find((x) => x.id === id);
     if (e) setModal({ event: e });
   };
+  const gecikmis = (tasks.data ?? []).filter((t) => t.status === "todo" && !t.parent_id && t.due && t.due < today);
   const risky = kuyruk.data?.unplanned.filter((u) => u.risk) ?? [];
-  const level: RiskSeviyesi = risky.length ? "yetismez" : kapasite.data && kapasite.data.capacity.level !== "ok" ? "sikisik" : "rahat";
   const riskTask = tasks.data?.find((t) => t.id === risky[0]?.taskId);
-  const riskText = risky.length
-    ? `${risky[0].title}: ${risky[0].reason}`
-    : (kapasite.data?.capacity.messages[0] ?? `${fmtMinutes(freeMin)} boş zamanın var`);
+  const { seviye: level, metin: riskText } = riskHesapla({
+    gecikmis: gecikmis.length,
+    bekleyenBlok: (kuyruk.data?.planned.length ?? 0) + (yeniplan.data?.creates.length ?? 0),
+    yetismeyen: risky.length,
+    kapasite: kapasite.data?.capacity.level,
+    kapasiteMesaji: kapasite.data?.capacity.messages[0],
+    bosDakika: freeMin,
+    bosMetin: fmtMinutes(freeMin),
+    yetismeyenOzet: risky.length ? `${risky[0].title}: ${risky[0].reason}` : undefined,
+  });
   const unanswered = timed.filter(
     (e) => (e.task_id ? !taskDone.has(e.task_id) : oturumMu(e.series_id)) && e.end_ms < now && !outcomeOf.get(e.id),
   );
-  const hour = new Date(now).getHours();
-  const selam = hour < 6 ? "İyi geceler" : hour < 12 ? "Günaydın" : hour < 18 ? "İyi günler" : "İyi akşamlar";
+  const selam = selamla(new Date(now), gun.data?.state?.startMs);
   const streak = Math.max(seri.data?.plan.current ?? 0, seri.data?.close.current ?? 0);
+  // Sıfır olan kutu gösterilmez
+  const odakDk = progress.data?.today.focusMinutes ?? 0;
+  const hedefPuan = progress.data?.today.score ?? 0;
+  const istatistik = [
+    odakDk > 0 && `Odak ${odakDk} / ${progress.data?.today.focusGoal ?? 0} dk`,
+    hedefPuan > 0 && `Hedef ${hedefYuzdesi(hedefPuan)}`,
+    streak > 0 && `🔥 ${streak} gün`,
+  ].filter(Boolean) as string[];
+  const kalanDk = current ? Math.max(1, Math.ceil((current.bitis.getTime() - now) / 60_000)) : 0;
 
   const toggleTask = async (t: Task) => {
     await api(`/api/tasks/${t.id}`, { method: "PATCH", body: { status: t.status === "done" ? "todo" : "done" } });
@@ -181,95 +214,103 @@ function TodayPage() {
     setModal({ draft: { start: s, end: new Date(s.getTime() + 3_600_000), allDay: false } });
   };
 
-  return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <header className="flex items-end justify-between gap-3">
-        <div>
-          <p className="muted text-sm">{new Date(now).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" })}</p>
-          <h1 className="text-2xl font-extrabold tracking-tight">{selam}</h1>
-        </div>
-        <button className="btn-ghost min-h-11" onClick={newEvent}>
-          Etkinlik
-        </button>
-      </header>
-
-      {(inbox.data?.length ?? 0) > 0 && (
-        <Link href="/gelen-kutusu" className="card flex min-h-11 items-center justify-between py-2 text-sm font-medium">
-          <span>Gelen: {inbox.data!.length}</span>
-          <span aria-hidden>→</span>
-        </Link>
-      )}
-
-      <div className="aurora seffaf space-y-3">
-        <RiskRozeti seviye={level} metin={riskText} />
-        {riskTask && <RiskSecenekleri key={riskTask.id} task={riskTask} />}
+  const baslik = (
+    <div className="aurora seffaf space-y-2">
+      <div className="flex items-center gap-3">
         <GunHalkasi
-          bloklar={blocks}
+          kompakt
+          bloklar={[...blocks, ...oneriler]}
           simdi={new Date(now)}
           aktif={current ? { baslik: current.baslik, bitis: current.bitis } : undefined}
           onSec={open}
         />
-        <Bento
-          ogeler={[
-            { id: "odak", etiket: "Odak", deger: `${progress.data?.today.focusMinutes ?? 0} / ${progress.data?.today.focusGoal ?? 0} dk` },
-            { id: "hedef", etiket: "Günlük hedef", deger: hedefYuzdesi(progress.data?.today.score) },
-            { id: "seri", etiket: "Seri", deger: `🔥 ${streak} gün` },
-            { id: "siradaki", etiket: next ? `Sıradaki · ${fmtTime(next.baslangic)}` : "Sıradaki", deger: next?.baslik ?? "Başka iş yok" },
-          ]}
-        />
-      </div>
-
-      {currentEvent?.task_id ? (
-        <Link href={`/odak?task=${currentEvent.task_id}`} className="btn-primary min-h-12 w-full justify-center text-base">
-          Odaklanmaya başla
-        </Link>
-      ) : (
-        !status.data?.plannedAt &&
-        hour < 20 && (
-          <Link href="/planla" className="btn-primary min-h-12 w-full justify-center text-base">
-            Günü planla
-          </Link>
-        )
-      )}
-
-      <GuneBasla />
-      <UndoCard />
-      <KaydirCard />
-      <ReplanCard missed={status.data?.missed ?? 0} />
-      <PlanKuyrugu kuyruk={kuyruk.data} bosluk={gap} onDone={reloadAll} />
-
-      {unanswered.length > 0 && (
-        <section className="card space-y-2" aria-label="Biten bloklar">
-          <h2 className="font-semibold">Bitti mi?</h2>
-          {unanswered.slice(-3).map((e) => (
-            <div key={e.id}>
-              <p className="text-sm">{e.title}</p>
-              <BlockOutcome eventId={e.id} blockMin={Math.round((e.end_ms - e.start_ms) / 60_000)} outcome={outcomeOf.get(e.id)} oturum={!e.task_id} />
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h1 className="text-2xl font-extrabold leading-tight tracking-tight">{selam}</h1>
+              <p className="muted text-sm">{new Date(now).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" })}</p>
             </div>
-          ))}
-        </section>
-      )}
-
-      {allDay.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {allDay.map((e) => (
-            <button key={e.id} onClick={() => setModal({ event: e })} className="chip min-h-11 px-3 text-white" style={{ background: eventColor(e) }}>
-              {e.title}
+            <button className="btn-ghost min-h-11 shrink-0" onClick={newEvent}>
+              Etkinlik
             </button>
-          ))}
+          </div>
+          <p className="text-sm font-medium">
+            {current ? (
+              <>
+                Şimdi: {current.baslik} <span className="muted">· {fmtMinutes(kalanDk)} kalan</span>
+              </>
+            ) : (
+              <span className="muted">Şimdi: süren iş yok</span>
+            )}
+          </p>
+          <p className="text-sm">
+            <span className="muted">Sıradaki:</span> {next ? `${next.baslik} ${fmtTime(next.baslangic)}${next.oneri ? " (öneri)" : ""}` : "başka iş yok"}
+          </p>
         </div>
-      )}
-
-      <div className="aurora seffaf">
-        <ZamanNehri ogeler={nehir} simdi={new Date(now)} enerji={sabit.data?.enerji} onSec={open} />
       </div>
+      <RiskRozeti kompakt seviye={level} metin={riskText} />
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        {currentEvent?.task_id ? (
+          <Link href={`/odak?task=${currentEvent.task_id}`} className="btn-primary min-h-11 px-5">
+            Başla
+          </Link>
+        ) : (
+          <Link href="/odak" className="btn-ghost min-h-11 px-4">
+            Odaklan
+          </Link>
+        )}
+        {istatistik.length > 0 && <p className="muted text-sm">{istatistik.join(" · ")}</p>}
+      </div>
+    </div>
+  );
 
-      <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
-      <GunSonu />
-
-      <details onToggle={(e) => e.currentTarget.open && setDetay(true)}>
-        <summary className="card flex min-h-11 cursor-pointer items-center font-semibold">Görevler, alışkanlıklar ve ayrıntılar</summary>
-        {detay && (
+  const planBandi = (
+    <PlanBandi
+      gecikmis={gecikmis}
+      kuyruk={kuyruk.data}
+      yeniplan={yeniplan.data}
+      kaydirma={kaydirma.data}
+      yetismeyenGorev={riskTask}
+      onDone={reloadAll}
+    />
+  );
+  const gelen = (inbox.data?.length ?? 0) > 0 && (
+    <Link href="/gelen-kutusu" className="card flex min-h-11 items-center justify-between py-2 text-sm font-medium">
+      <span>Gelen: {inbox.data!.length}</span>
+      <span aria-hidden>→</span>
+    </Link>
+  );
+  const bittiMi = unanswered.length > 0 && (
+    <section className="card space-y-2" aria-label="Biten bloklar">
+      <h2 className="font-semibold">Bitti mi?</h2>
+      {unanswered.slice(-3).map((e) => (
+        <div key={e.id}>
+          <p className="text-sm">{e.title}</p>
+          <BlockOutcome eventId={e.id} blockMin={Math.round((e.end_ms - e.start_ms) / 60_000)} outcome={outcomeOf.get(e.id)} oturum={!e.task_id} />
+        </div>
+      ))}
+    </section>
+  );
+  const tumGun = allDay.length > 0 && (
+    <div className="flex flex-wrap gap-2">
+      {allDay.map((e) => (
+        <button key={e.id} onClick={() => setModal({ event: e })} className="chip min-h-11 px-3 text-white" style={{ background: eventColor(e) }}>
+          {e.title}
+        </button>
+      ))}
+    </div>
+  );
+  const nehirKarti = (
+    <div className="aurora seffaf">
+      <ZamanNehri ogeler={nehir} simdi={new Date(now)} enerji={sabit.data?.enerji} onSec={open} />
+    </div>
+  );
+  const ayrintilar = (
+    <details onToggle={(e) => e.currentTarget.open && setDetay(true)}>
+      <summary className="card flex min-h-11 cursor-pointer items-center font-semibold">Görevler, alışkanlıklar ve ayrıntılar</summary>
+      {detay && (
+        <div className="mt-4 space-y-4">
+          <GuneBasla bolum="ayrinti" />
           <Ayrintilar
             today={today}
             tasks={tasks.data ?? []}
@@ -280,11 +321,71 @@ function TodayPage() {
             onToggle={toggleTask}
             onHabit={logHabit}
           />
-        )}
-      </details>
+        </div>
+      )}
+    </details>
+  );
+
+  const sol = (
+    <>
+      {baslik}
+      <GuneBasla />
+      {bittiMi}
+      {tumGun}
+      {nehirKarti}
+    </>
+  );
+  const sag = (
+    <>
+      <UndoCard />
+      {planBandi}
+      <PlanKuyrugu bosluk={gap} onDone={reloadAll} />
+      {gelen}
+      <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
+      <GunSonu />
+      {ayrintilar}
+    </>
+  );
+
+  return (
+    <div className={`mx-auto space-y-4 ${genis ? "max-w-6xl" : "max-w-2xl"}`}>
+      {genis ? (
+        <div className="grid grid-cols-[minmax(0,1fr)_24rem] items-start gap-6">
+          <div className="space-y-4">{sol}</div>
+          <div className="space-y-4">{sag}</div>
+        </div>
+      ) : (
+        <>
+          {baslik}
+          <GuneBasla />
+          <UndoCard />
+          {planBandi}
+          <PlanKuyrugu bosluk={gap} onDone={reloadAll} />
+          {bittiMi}
+          {tumGun}
+          {nehirKarti}
+          {gelen}
+          <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
+          <GunSonu />
+          {ayrintilar}
+        </>
+      )}
 
       <EventModal open={!!modal} onClose={() => setModal(null)} event={modal?.event} draft={modal?.draft} onSaved={reloadAll} />
     </div>
+  );
+}
+
+/** Geniş ekran (masaüstü): iki sütun */
+function useGenis() {
+  return useSyncExternalStore(
+    (cb) => {
+      const m = window.matchMedia("(min-width: 1024px)");
+      m.addEventListener("change", cb);
+      return () => m.removeEventListener("change", cb);
+    },
+    () => window.matchMedia("(min-width: 1024px)").matches,
+    () => false,
   );
 }
 

@@ -159,9 +159,9 @@
   position: absolute;
   left: -54px;
   top: 11px;
-  width: 34px;
+  width: 36px;
   text-align: right;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--au-soluk);
   font-variant-numeric: tabular-nums;
 }
@@ -179,7 +179,7 @@
 /* Listede onlarca kart olabileceği için bulanıklık kullanılmaz (telefonda akıcılık) */
 .aurora .nehir-kart.cam { padding: 9px 12px; border-radius: 16px; background: var(--au-cam); -webkit-backdrop-filter: none; backdrop-filter: none; overflow-wrap: anywhere; }
 .aurora .nehir-kart b { display: block; font-size: 14px; font-weight: 650; }
-.aurora .nehir-kart small { display: block; font-size: 11.5px; color: var(--au-soluk); }
+.aurora .nehir-kart small { display: block; font-size: 14px; color: var(--au-soluk); }
 .aurora .nehir-kart.cam.sabit { background: var(--au-cam-soluk); border-style: dashed; border-color: var(--au-cizgi); }
 .aurora .nehir-kart.sabit b { font-weight: 500; color: var(--au-soluk); }
 .aurora .nehir-oneri { --c: #ffb020; }
@@ -200,7 +200,7 @@
 .aurora .risk-ikon { font-size: 28px; line-height: 1; }
 .aurora .risk-govde { flex: 1 1 170px; min-width: 0; }
 .aurora .risk-govde b { display: block; font-size: 14px; }
-.aurora .risk-govde span { display: block; font-size: 12px; color: var(--au-soluk); }
+.aurora .risk-govde span { display: block; font-size: 14px; color: var(--au-soluk); }
 .aurora .risk-eylem { min-height: 44px; margin-left: auto; padding: 0 14px; border: 0; border-radius: 14px; background: var(--au-cip); font-size: 12.5px; font-weight: 700; }
 
 /* ---- Bento ---- */
@@ -384,3 +384,14 @@
 .aurora .ekle-ikincil button:disabled {
   opacity: 0.5;
 }
+
+/* ---- Bugün: kompakt başlık ---- */
+.aurora .halka-kadran.halka-kompakt { width: 96px; margin: 0; flex: none; }
+.aurora .halka-orta-kucuk { inset: 0; }
+.aurora .halka-orta-kucuk .halka-sayac { font-size: 16px; }
+.aurora .halka-oneri .halka-renk { opacity: 0.45; stroke-dasharray: 2 2; }
+.aurora .risk.risk-kompakt { flex-wrap: nowrap; gap: 8px; padding: 6px 12px; border-radius: 14px; }
+.aurora .risk-kompakt .risk-ikon { font-size: 20px; }
+.aurora .risk-kompakt .risk-govde { flex: 1 1 auto; }
+.aurora .risk-kompakt .risk-govde span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.aurora .nehir-oneri .nehir-kart.cam { background: transparent; border-style: dashed; opacity: 0.8; }

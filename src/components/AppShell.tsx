@@ -339,7 +339,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             </a>
           </div>
         )}
-        {bolum.sekmeler.length > 0 && (
+        {bolum.sekmeler.length > 0 && bolum.sekmeGoster !== false && (
           <nav className="mx-auto mb-4 flex max-w-2xl gap-1 overflow-x-auto" aria-label={`${bolum.ad} sekmeleri`}>
             {bolum.sekmeler.map((s) => (
               <Link

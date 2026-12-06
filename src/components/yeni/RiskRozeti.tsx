@@ -6,6 +6,8 @@ export type RiskRozetiProps = {
   seviye: RiskSeviyesi;
   metin: string;
   eylem?: { etiket: string; onClick: () => void };
+  /** Başlıkta tek satırlık küçük hâl */
+  kompakt?: boolean;
 };
 
 const SEVIYE: Record<RiskSeviyesi, { ikon: string; baslik: string }> = {
@@ -14,10 +16,10 @@ const SEVIYE: Record<RiskSeviyesi, { ikon: string; baslik: string }> = {
   yetismez: { ikon: "⛈️", baslik: "Fırtına: yetişmeyecek" },
 };
 
-export default function RiskRozeti({ seviye, metin, eylem }: RiskRozetiProps) {
+export default function RiskRozeti({ seviye, metin, eylem, kompakt }: RiskRozetiProps) {
   const { ikon, baslik } = SEVIYE[seviye];
   return (
-    <div className="cam risk">
+    <div className={`cam risk${kompakt ? " risk-kompakt" : ""}`}>
       <span className="risk-ikon" aria-hidden>{ikon}</span>
       <div className="risk-govde">
         <b>{baslik}</b>
