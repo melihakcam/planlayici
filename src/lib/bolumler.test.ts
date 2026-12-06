@@ -7,7 +7,7 @@ const ESKI = ["/odak", "/haftalik", "/istatistik", "/projeler", "/aliskanliklar"
 
 test("eski adreslerin hepsi bir bölümün sekmesi ve sayfası duruyor", () => {
   for (const yol of ESKI) {
-    assert.ok(BOLUMLER.some((b) => b.sekmeler.some((s) => s.yol === yol)), yol);
+    assert.ok(BOLUMLER.some((b) => b.sekmeler.some((s) => s.yol === yol) || b.yollar?.includes(yol)), yol);
     assert.ok(existsSync(new URL(`../app${yol}/page.tsx`, import.meta.url)), yol);
   }
 });

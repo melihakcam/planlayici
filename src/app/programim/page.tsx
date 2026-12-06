@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import IlkKurulum from "@/components/IlkKurulum";
 import OrtakBosZaman from "@/components/OrtakBosZaman";
+import VardiyaEkle from "@/components/VardiyaEkle";
 import { emitChanged, toast } from "@/components/toast";
 import { addDays, api, relDay, useApi, WEEKDAYS_SHORT, ymd } from "@/lib/client";
 import type { Course } from "@/lib/courses";
@@ -52,17 +54,28 @@ export default function ProgramPage() {
   const set = (p: Partial<Form>) => setForm((f) => (f ? { ...f, ...p } : f));
   const fail = (e: unknown) => toast((e as Error).message, "error");
 
-  const save = async () => {
-    if (!form) return;
-    try {
-      const s = await api<Settings>("/api/settings", { method: "PUT", body: form });
-      setForm(pickForm(s));
-      toast(s.city && !s.cityPos ? "Kaydedildi, ama şehrin konumu bulunamadı" : "Kaydedildi", s.city && !s.cityPos ? "error" : "success");
-      emitChanged();
-    } catch (e) {
-      fail(e);
-    }
-  };
+  // Alanlar değişince kendiliğinden kaydedilir; şehir konumu sunucudan gelir, karşılaştırmaya girmez
+  const sig = (f: Form) => JSON.stringify({ ...f, cityPos: null });
+  const kayitli = useRef("");
+  useEffect(() => {
+    if (settings.data) kayitli.current = sig(pickForm(settings.data));
+  }, [settings.data]);
+  useEffect(() => {
+    if (!form || sig(form) === kayitli.current) return;
+    const zamanlayici = setTimeout(async () => {
+      try {
+        const s = await api<Settings>("/api/settings", { method: "PUT", body: form });
+        kayitli.current = sig(form);
+        setForm((f) => (f ? { ...f, cityPos: s.cityPos } : f));
+        toast(s.city && !s.cityPos ? "Kaydedildi, ama şehrin konumu bulunamadı" : "Kaydedildi", s.city && !s.cityPos ? "error" : "success");
+        emitChanged();
+      } catch (e) {
+        fail(e);
+      }
+    }, 800);
+    return () => clearTimeout(zamanlayici);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form]);
 
   const send = async (body: Record<string, unknown>) => {
     const r = await api<{ name?: string; conflicts?: number }>("/api/sablonlar", { body });
@@ -127,7 +140,7 @@ export default function ProgramPage() {
             <li key={t.id} className="flex flex-wrap items-center gap-2 rounded-xl border border-theme p-2">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">{t.name}</p>
-                <p className="muted text-xs">
+                <p className="muted text-sm">
                   {t.blocks.map((b) => `${KINDS[b.kind]} ${b.start}–${b.end}`).join(" · ") || "Sabit blok yok"}
                   {t.capacityMin != null && ` · en çok ${t.capacityMin} dk iş`}
                   {t.deep[0] && ` · derin iş ${t.deep[0].startHour}:00'dan ${t.deep[0].hours} sa`}
@@ -175,15 +188,15 @@ export default function ProgramPage() {
               <Plus size={16} /> Sabit blok
             </button>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <label className="text-xs">
+              <label className="text-sm">
                 <span className="label">İş sınırı (dk, boş = ayarlar)</span>
                 <input type="number" className="input" min={0} max={960} value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />
               </label>
-              <label className="text-xs">
+              <label className="text-sm">
                 <span className="label">Derin iş başlangıç saati</span>
                 <input type="number" className="input" min={0} max={23} value={draft.deepStart} onChange={(e) => setDraft({ ...draft, deepStart: e.target.value })} />
               </label>
-              <label className="text-xs">
+              <label className="text-sm">
                 <span className="label">Derin iş süresi (sa)</span>
                 <input type="number" className="input" min={1} max={12} value={draft.deepHours} onChange={(e) => setDraft({ ...draft, deepHours: e.target.value })} />
               </label>
@@ -270,7 +283,7 @@ export default function ProgramPage() {
                       key={d}
                       type="button"
                       aria-pressed={on}
-                      className={on ? "btn-primary px-3 py-1 text-xs" : "btn-ghost px-3 py-1 text-xs"}
+                      className={on ? "btn-primary px-3 py-1 text-sm" : "btn-ghost px-3 py-1 text-sm"}
                       onClick={() => set({ jobBlock: { ...form.jobBlock!, days: on ? form.jobBlock!.days.replace(String(d), "") : form.jobBlock!.days + d } })}
                     >
                       {WEEKDAYS_SHORT[d]}
@@ -301,17 +314,13 @@ export default function ProgramPage() {
                 </div>
               );
             })}
-            <button type="button" className="btn-ghost" onClick={() => set({ shifts: [...form.shifts, { date: ymd(new Date()), start: "09:00", end: "17:00" }] })}>
-              <Plus size={16} /> Vardiya ekle
-            </button>
+            <VardiyaEkle onEklendi={settings.reload} />
           </div>
-          <button type="button" className="btn-primary" onClick={save}>
-            Kaydet
-          </button>
         </section>
       )}
 
       <OrtakBosZaman />
+      <IlkKurulum />
     </div>
   );
 }

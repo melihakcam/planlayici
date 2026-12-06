@@ -6,7 +6,13 @@ import { createPortal } from "react-dom";
 import { haftaDagilimi, saatMetni, vurguParcalari } from "./zaman";
 import "./aurora.css";
 
-export type AnlasilanCipi = { etiket: string; tur: "tur" | "tarih" | "sure" | "oturum" | "kisi" | "diger" };
+export type AnlasilanCipi = {
+  id: string;
+  etiket: string;
+  tur: "tur" | "tarih" | "saat" | "sure" | "oturum" | "kisi" | "oncelik" | "liste" | "tekrar" | "diger";
+  /** Anlaşılmadı; dokununca eklenir */
+  bos?: boolean;
+};
 export type Oturum = { gun: Date; baslangic: Date; bitis: Date };
 
 export type EkleSayfasiProps = {
@@ -18,6 +24,10 @@ export type EkleSayfasiProps = {
   onTakvimeEkle: () => void;
   slotMikrofon?: React.ReactNode;
   anlasilan?: AnlasilanCipi[];
+  /** Dokunulan etiket: altında düzeltici açılır */
+  seciliCip?: string | null;
+  onCipSec?: (id: string | null) => void;
+  duzeltici?: React.ReactNode;
   /** Metindeki karakter aralıkları (son hariç) */
   vurgular?: { bas: number; son: number }[];
   oturumlar?: Oturum[];
@@ -32,7 +42,11 @@ export type EkleSayfasiProps = {
 const CIP_IKONU: Record<AnlasilanCipi["tur"], string> = {
   tur: "🏆",
   tarih: "📅",
+  saat: "🕒",
   sure: "⏱",
+  oncelik: "🚩",
+  liste: "#",
+  tekrar: "🔁",
   oturum: "✂️",
   kisi: "👥",
   diger: "✓",
@@ -49,7 +63,7 @@ export default function EkleSayfasi(props: EkleSayfasiProps) {
 }
 
 function Sayfa({
-  onKapat, deger, onDegistir, onPlanla, onTakvimeEkle, slotMikrofon, anlasilan = [], vurgular = [], oturumlar = [], not, ek, takvimOncelikli,
+  onKapat, deger, onDegistir, onPlanla, onTakvimeEkle, slotMikrofon, anlasilan = [], seciliCip = null, onCipSec, duzeltici, vurgular = [], oturumlar = [], not, ek, takvimOncelikli,
 }: EkleSayfasiProps) {
   const baslik = useId();
   const kok = useRef<HTMLDivElement>(null);
@@ -110,7 +124,6 @@ function Sayfa({
               </button>
             </div>
           </div>
-          <div className="ekle-kure" aria-hidden />
           <div className="ekle-yazi">
             <div ref={ayna} className="ekle-ayna" aria-hidden>
               {vurguParcalari(deger, vurgular).map((p, i) =>
@@ -134,13 +147,22 @@ function Sayfa({
           {anlasilan.length > 0 && (
             <ul className="ekle-cipler" aria-label="Anladığım">
               {anlasilan.map((c) => (
-                <li key={`${c.tur}:${c.etiket}`}>
-                  <span aria-hidden>{CIP_IKONU[c.tur]} </span>
-                  {c.etiket}
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    className={`ekle-cip${c.bos ? " bos" : ""}`}
+                    aria-pressed={seciliCip === c.id}
+                    aria-label={`${c.etiket}: düzelt`}
+                    onClick={() => onCipSec?.(seciliCip === c.id ? null : c.id)}
+                  >
+                    <span aria-hidden>{c.bos ? "+" : CIP_IKONU[c.tur]} </span>
+                    {c.etiket}
+                  </button>
                 </li>
               ))}
             </ul>
           )}
+          {seciliCip && duzeltici && <div className="ekle-duzeltici">{duzeltici}</div>}
           {oturumlar.length > 0 && (
             <>
               <p className="ekle-not">Hazırlık oturumları haftaya şöyle yerleşir:</p>

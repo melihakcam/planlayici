@@ -1,7 +1,7 @@
 /** Dört ana bölüm ve eski sayfaların hangi bölümün sekmesi olduğu. Eski adresler aynen çalışır. */
 export type BolumId = "bugun" | "takvim" | "gorevler" | "ben";
 
-export const BOLUMLER: { id: BolumId; ad: string; yol: string; sekmeler: { yol: string; ad: string }[] }[] = [
+export const BOLUMLER: { id: BolumId; ad: string; yol: string; sekmeler: { yol: string; ad: string }[]; yollar?: string[] }[] = [
   {
     id: "bugun",
     ad: "Bugün",
@@ -27,20 +27,13 @@ export const BOLUMLER: { id: BolumId; ad: string; yol: string; sekmeler: { yol: 
     id: "ben",
     ad: "Ben",
     yol: "/ben",
-    sekmeler: [
-      { yol: "/ben", ad: "Özet" },
-      { yol: "/istatistik", ad: "İstatistik" },
-      { yol: "/aliskanliklar", ad: "Alışkanlıklar" },
-      { yol: "/haftalik", ad: "Haftalık" },
-      { yol: "/programim", ad: "Programım" },
-      { yol: "/ders-programi", ad: "Dersler" },
-      { yol: "/baglantilar", ad: "Bağlantılar" },
-      { yol: "/ayarlar", ad: "Ayarlar" },
-    ],
+    // Ben sayfasındaki liste yeterli; üstte ayrıca sekme gösterilmez. Eski adresler yine Ben'e bağlı kalır.
+    sekmeler: [],
+    yollar: ["/istatistik", "/aliskanliklar", "/haftalik", "/programim", "/ders-programi", "/baglantilar", "/ayarlar"],
   },
 ];
 
 export function bolumu(path: string): (typeof BOLUMLER)[number] {
   const ayni = (y: string) => (y === "/" ? path === "/" : path === y || path.startsWith(`${y}/`));
-  return BOLUMLER.find((b) => ayni(b.yol) || b.sekmeler.some((s) => ayni(s.yol))) ?? BOLUMLER[0];
+  return BOLUMLER.find((b) => ayni(b.yol) || b.sekmeler.some((s) => ayni(s.yol)) || b.yollar?.some(ayni)) ?? BOLUMLER[0];
 }
