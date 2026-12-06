@@ -339,3 +339,48 @@
     transition: none !important;
   }
 }
+
+/* Sayfa zemini üstüne yerleşen bileşen sarmalayıcısı */
+.aurora.seffaf {
+  background: transparent;
+}
+.aurora .ekle-alanlar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.aurora .ekle-alanlar label {
+  display: flex;
+  flex: 1 1 7rem;
+  flex-direction: column;
+  gap: 4px;
+}
+.aurora .ekle-alanlar input,
+.aurora .ekle-alanlar select {
+  min-height: 44px;
+  width: 100%;
+  border: 1px solid var(--au-cizgi);
+  border-radius: 12px;
+  background: var(--au-cam-duz);
+  color: var(--au-yazi);
+  padding: 0 10px;
+}
+.aurora .ekle-ikincil {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.aurora .ekle-ikincil button {
+  min-height: 44px;
+  padding: 0 12px;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  font-size: 14px;
+}
+.aurora .ekle-ikincil button:disabled {
+  opacity: 0.5;
+}

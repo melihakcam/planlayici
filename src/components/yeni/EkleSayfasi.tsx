@@ -23,6 +23,10 @@ export type EkleSayfasiProps = {
   oturumlar?: Oturum[];
   /** Grafiğin altındaki kısa açıklama */
   not?: string;
+  /** Ek alanlar ve ikincil düğmeler */
+  ek?: React.ReactNode;
+  /** Saat anlaşıldıysa ana düğme "Takvime ekle" olur */
+  takvimOncelikli?: boolean;
 };
 
 const CIP_IKONU: Record<AnlasilanCipi["tur"], string> = {
@@ -45,7 +49,7 @@ export default function EkleSayfasi(props: EkleSayfasiProps) {
 }
 
 function Sayfa({
-  onKapat, deger, onDegistir, onPlanla, onTakvimeEkle, slotMikrofon, anlasilan = [], vurgular = [], oturumlar = [], not,
+  onKapat, deger, onDegistir, onPlanla, onTakvimeEkle, slotMikrofon, anlasilan = [], vurgular = [], oturumlar = [], not, ek, takvimOncelikli,
 }: EkleSayfasiProps) {
   const baslik = useId();
   const kok = useRef<HTMLDivElement>(null);
@@ -166,9 +170,10 @@ function Sayfa({
           )}
           {not && <p className="ekle-not">{not}</p>}
           <div className="ekle-dugmeler">
-            <button type="button" className="ana" onClick={onPlanla} disabled={bos}>Planla ve ekle</button>
-            <button type="button" onClick={onTakvimeEkle} disabled={bos}>Takvime ekle</button>
+            <button type="button" className={takvimOncelikli ? undefined : "ana"} onClick={onPlanla} disabled={bos}>Planla ve ekle</button>
+            <button type="button" className={takvimOncelikli ? "ana" : undefined} onClick={onTakvimeEkle} disabled={bos}>Takvime ekle</button>
           </div>
+          {ek}
         </div>
       </div>
     </div>
