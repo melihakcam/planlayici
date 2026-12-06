@@ -460,3 +460,44 @@ html.dark main .hero-gradient h1 {
   color: var(--bg);
   box-shadow: var(--shadow-md);
 }
+
+/* Aurora zemin ve buzlu cam kartlar. Renkleri seçili tema (--blob1..3) belirler. */
+.zemin {
+  --zemin-taban: #fbfaff;
+  --zemin-pay: 22%;
+  --zemin-cam: rgba(255, 255, 255, 0.72);
+  background:
+    radial-gradient(120% 60% at 85% -10%, color-mix(in srgb, var(--blob1) var(--zemin-pay), transparent), transparent 55%),
+    radial-gradient(90% 55% at -10% 35%, color-mix(in srgb, var(--blob2) var(--zemin-pay), transparent), transparent 50%),
+    radial-gradient(100% 60% at 60% 110%, color-mix(in srgb, var(--blob3) var(--zemin-pay), transparent), transparent 55%),
+    var(--zemin-taban);
+}
+.dark .zemin {
+  --zemin-taban: #17142a;
+  --zemin-pay: 45%;
+  --zemin-cam: rgba(24, 19, 48, 0.72);
+}
+.zemin .card {
+  background: var(--zemin-cam);
+  box-shadow: none;
+  border-radius: 20px;
+}
+@supports (backdrop-filter: blur(1px)) {
+  .zemin .card {
+    backdrop-filter: blur(10px);
+  }
+}
+@media (prefers-reduced-transparency: reduce), (update: slow) {
+  .zemin .card {
+    backdrop-filter: none;
+  }
+}
+.zemin .text-sm {
+  font-size: 0.9375rem;
+}
+@media (max-width: 767px) {
+  .zemin .btn-primary,
+  .zemin .btn-ghost {
+    min-height: 44px;
+  }
+}

@@ -20,9 +20,10 @@ export type ZamanNehriProps = {
   simdi: Date;
   /** Saat başına enerji (24 değer) */
   enerji?: number[];
+  onSec?: (id: string) => void;
 };
 
-export default function ZamanNehri({ ogeler, simdi, enerji }: ZamanNehriProps) {
+export default function ZamanNehri({ ogeler, simdi, enerji, onSec }: ZamanNehriProps) {
   const gecis = useId();
   return (
     <div className="nehir">
@@ -57,7 +58,13 @@ export default function ZamanNehri({ ogeler, simdi, enerji }: ZamanNehriProps) {
                   style={s.oge.oneri ? undefined : ({ "--c": turRengi(s.oge.tur) } as React.CSSProperties)}
                 >
                   <time className="nehir-saat">{saatMetni(s.oge.baslangic)}</time>
-                  <div className={`cam nehir-kart${s.oge.sabit ? " sabit" : ""}`}>
+                  <div
+                    className={`cam nehir-kart${s.oge.sabit ? " sabit" : ""}`}
+                    role={onSec ? "button" : undefined}
+                    tabIndex={onSec ? 0 : undefined}
+                    onClick={onSec && (() => onSec(s.oge.id))}
+                    onKeyDown={onSec && ((e) => e.key === "Enter" && onSec(s.oge.id))}
+                  >
                     <b>{s.oge.baslik}</b>
                     <small>
                       <span className="au-gizli">

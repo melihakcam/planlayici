@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Check, Flame, MapPin, Star } from "lucide-react";
+import { CalendarClock, Check, Flame, Star } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import BlockOutcome, { type OutcomeKey } from "@/components/BlockOutcome";
@@ -16,9 +16,16 @@ import PostponedCard from "@/components/PostponedCard";
 import ReplanCard from "@/components/ReplanCard";
 import QuickAdd from "@/components/QuickAdd";
 import TaskItem from "@/components/TaskItem";
-import TodayHero from "@/components/TodayHero";
-import { EmptyDay } from "@/components/Illustrations";
-import { AnimatePresence, ListItem, Rise } from "@/components/motion";
+import PlanKuyrugu, { type Bosluk, type Kuyruk } from "@/components/PlanKuyrugu";
+import Bento from "@/components/yeni/Bento";
+import GunHalkasi from "@/components/yeni/GunHalkasi";
+import RiskRozeti, { type RiskSeviyesi } from "@/components/yeni/RiskRozeti";
+import ZamanNehri, { type NehirOgesi } from "@/components/yeni/ZamanNehri";
+import type { BlokTuru } from "@/components/yeni/zaman";
+import { isWorkTitle } from "@/lib/engine/place";
+import type { CapacityResult } from "@/lib/engine/capacity";
+import type { SeriDurumu } from "@/lib/seri";
+import { AnimatePresence, ListItem } from "@/components/motion";
 import { celebrateOncePerDay } from "@/lib/kutlama";
 import type { Progress } from "@/lib/progress";
 import { emitChanged, onChanged, toast } from "@/components/toast";
@@ -46,6 +53,12 @@ function TodayPage() {
   const progress = useApi<Progress>("/api/progress");
   const habits = useApi<Habit[]>("/api/habits");
   const free = useApi<{ start: number; end: number }[]>("/api/schedule");
+  const sabit = useApi<{ sabit: { start: number; end: number; tur: BlokTuru; baslik: string }[]; enerji: number[] }>("/api/bugun");
+  const kuyruk = useApi<Kuyruk>("/api/kuyruk");
+  const bosluk = useApi<{ gap: Bosluk }>("/api/bosluk");
+  const kapasite = useApi<{ capacity: CapacityResult }>("/api/kapasite?offset=0");
+  const inbox = useApi<unknown[]>("/api/inbox");
+  const seri = useApi<SeriDurumu>("/api/seri");
   const outcomes = useApi<{ event_id: string; outcome: OutcomeKey }[]>(`/api/blok?from=${dayStart.getTime() - 6 * 3_600_000}&to=${addDays(dayStart, 1).getTime() + 6 * 3_600_000}`);
   const [modal, setModal] = useState<{ event?: EventRow | null; draft?: EventDraft | null } | null>(null);
   const [now, setNow] = useState(Date.now());
@@ -59,6 +72,12 @@ function TodayPage() {
     projects.reload();
     progress.reload();
     outcomes.reload();
+    sabit.reload();
+    kuyruk.reload();
+    bosluk.reload();
+    kapasite.reload();
+    inbox.reload();
+    seri.reload();
   };
   useEffect(() => onChanged(reloadAll));
 
@@ -101,6 +120,43 @@ function TodayPage() {
   const taskDone = useMemo(() => new Set((tasks.data ?? []).filter((t) => t.status === "done").map((t) => t.id)), [tasks.data]);
   const todaysHabits = (habits.data ?? []).filter((h) => h.days.includes(String(new Date().getDay())));
 
+  const turu = (e: EventRow): BlokTuru => {
+    const t = e.task_id ? tasks.data?.find((x) => x.id === e.task_id) : undefined;
+    if (t) return t.due && t.due <= addYmd(today, 1) ? "songun" : t.energy === "derin" ? "derin" : "is";
+    if (e.calendar_id === "local:okul" || e.calendar_id === "local:kurs") return "ders";
+    return isWorkTitle(e.title) ? "vardiya" : "is";
+  };
+  const blocks = [
+    ...timed.map((e) => ({ id: e.id, baslangic: new Date(e.start_ms), bitis: new Date(e.end_ms), tur: turu(e), baslik: e.title, sabit: !e.task_id })),
+    // Takvimde zaten duran ders ikinci kez çizilmez
+    ...(sabit.data?.sabit ?? [])
+      .filter((x) => !timed.some((e) => e.start_ms === x.start && e.end_ms === x.end))
+      .map((x) => ({ id: `sabit:${x.tur}:${x.start}`, baslangic: new Date(x.start), bitis: new Date(x.end), tur: x.tur, baslik: x.baslik, sabit: true })),
+  ];
+  const gap = bosluk.data?.gap;
+  const nehir: NehirOgesi[] = [
+    ...blocks.filter((b) => b.tur !== "uyku").map((b) => ({ ...b, alt: `${fmtTime(b.baslangic)}–${fmtTime(b.bitis)}` })),
+    ...(gap
+      ? [{ id: "bosluk", baslangic: new Date(gap.start), bitis: new Date(gap.start + gap.dakika * 60_000), tur: "is" as const, baslik: `${gap.dakika} dk boşluk`, alt: gap.items[0].title, oneri: true }]
+      : []),
+  ];
+  const current = blocks.find((b) => b.tur !== "uyku" && b.baslangic.getTime() <= now && b.bitis.getTime() > now);
+  const next = blocks.filter((b) => b.tur !== "uyku" && b.baslangic.getTime() > now).sort((a, b) => a.baslangic.getTime() - b.baslangic.getTime())[0];
+  const currentEvent = timed.find((e) => e.id === current?.id);
+  const open = (id: string) => {
+    const e = timed.find((x) => x.id === id);
+    if (e) setModal({ event: e });
+  };
+  const risky = kuyruk.data?.unplanned.filter((u) => u.risk) ?? [];
+  const level: RiskSeviyesi = risky.length ? "yetismez" : kapasite.data && kapasite.data.capacity.level !== "ok" ? "sikisik" : "rahat";
+  const riskText = risky.length
+    ? `${risky[0].title}: ${risky[0].reason}`
+    : (kapasite.data?.capacity.messages[0] ?? `${fmtMinutes(freeMin)} boş zamanın var`);
+  const unanswered = timed.filter((e) => e.task_id && e.end_ms < now && !taskDone.has(e.task_id) && !outcomeOf.get(e.id));
+  const hour = new Date(now).getHours();
+  const selam = hour < 6 ? "İyi geceler" : hour < 12 ? "Günaydın" : hour < 18 ? "İyi günler" : "İyi akşamlar";
+  const streak = Math.max(seri.data?.plan.current ?? 0, seri.data?.close.current ?? 0);
+
   const toggleTask = async (t: Task) => {
     await api(`/api/tasks/${t.id}`, { method: "PATCH", body: { status: t.status === "done" ? "todo" : "done" } });
     tasks.reload();
@@ -120,202 +176,166 @@ function TodayPage() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <TodayHero
-        events={events.data ?? []}
-        tasks={tasks.data ?? []}
-        progress={progress.data}
-        planned={Boolean(status.data?.plannedAt)}
-        freeMin={freeMin}
-        now={now}
-        onNewEvent={newEvent}
-      />
-
-      <GuneBasla />
-
-      {/* Otomatik modda yapılan değişiklikler: tek dokunuşla geri al */}
-      <UndoCard />
-
-      {/* Güne başla'dan sonra akşam kurulan planın uyanma saatine göre kaydırılması (Öner modu) */}
-      <KaydirCard />
-
-      <BriefCard />
-
-      {/* Gün kaydıysa yeniden plan önerisi: onay olmadan hiçbir şey değişmez */}
-      <ReplanCard missed={status.data?.missed ?? 0} />
-
-      <CapacityCard offset={0} />
-
-      <CoachCard max={2} compact />
-
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Rise i={1} className="lg:col-span-3">
-        <section className="card lift h-full">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-semibold">Bugünün programı</h2>
-            <Link href="/takvim" className="text-sm text-brand-600 hover:underline">
-              Takvimi aç
-            </Link>
-          </div>
-          {allDay.length > 0 && (
-            <div className="mb-3 flex flex-wrap gap-2">
-              {allDay.map((e) => (
-                <button
-                  key={e.id}
-                  onClick={() => setModal({ event: e })}
-                  className="chip px-3 py-1 text-white"
-                  style={{ background: eventColor(e) }}
-                >
-                  {e.title}
-                </button>
-              ))}
-            </div>
-          )}
-          {timed.length === 0 && allDay.length === 0 && (
-            <div className="py-6 text-center">
-              <EmptyDay />
-              <p className="mt-2 text-sm font-medium">Bugün için etkinlik yok</p>
-              <p className="muted text-xs">Boş bir gün: bir iş ekle ya da “Etkinlik” ile saat ayır.</p>
-            </div>
-          )}
-          <ol className="space-y-1">
-            {timed.map((e) => {
-              const past = e.end_ms < now;
-              const live = e.start_ms <= now && e.end_ms > now;
-              const color = eventColor(e);
-              return (
-                <li key={e.id}>
-                  <button
-                    onClick={() => setModal({ event: e })}
-                    className={`flex w-full items-stretch gap-3 rounded-xl p-2 text-left transition hover:bg-black/[0.03] dark:hover:bg-white/[0.04] ${past ? "opacity-50" : ""}`}
-                  >
-                    <div className="w-14 shrink-0 text-right text-xs">
-                      <div className="font-semibold">{fmtTime(e.start)}</div>
-                      <div className="muted">{fmtTime(e.end)}</div>
-                    </div>
-                    <div className="w-1 shrink-0 rounded-full" style={{ background: color }} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium">
-                        {e.title}
-                        {live && <span className="chip ml-2 bg-red-500 text-white">Şimdi</span>}
-                        {e.task_id && <span className="chip ml-2 bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-100">Görev</span>}
-                      </p>
-                      {e.location && (
-                        <p className="muted truncate text-xs">
-                          <MapPin size={11} className="mr-1 inline" />
-                          {e.location}
-                        </p>
-                      )}
-                    </div>
-                  </button>
-                  {e.task_id && past && !taskDone.has(e.task_id) && (
-                    <div className="pb-1 pl-[4.75rem]">
-                      <BlockOutcome eventId={e.id} blockMin={Math.round((e.end_ms - e.start_ms) / 60_000)} outcome={outcomeOf.get(e.id)} />
-                    </div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-        </Rise>
-
-        <div className="space-y-6 lg:col-span-2">
-          <Rise i={2}>
-            <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
-          </Rise>
-          <PostponedCard />
-          <GunSonu />
-
-          <Rise i={3}>
-          <section className="card lift">
-            <h2 className="mb-3 font-semibold">Bugünkü görevler</h2>
-            <QuickAdd projects={projects.data ?? []} defaults={{ due: today }} onAdded={tasks.reload} placeholder="Bugün için görev ekle…" />
-            <div className="mt-3 space-y-0.5">
-              {todayTasks.length === 0 && <p className="muted py-4 text-center text-sm">Bugün için görev yok. Yukarıdan bir tane ekleyebilirsin.</p>}
-              <AnimatePresence initial={false}>
-                {todayTasks.map((t) => (
-                  <ListItem key={t.id}>
-                    <TaskItem task={t} project={projects.data?.find((p) => p.id === t.project_id)} onToggle={() => toggleTask(t)} />
-                  </ListItem>
-                ))}
-              </AnimatePresence>
-            </div>
-            <Link href="/gorevler" className="mt-2 block text-sm text-brand-600 hover:underline">
-              Tüm görevler →
-            </Link>
-          </section>
-          </Rise>
-
-          <Rise i={4}>
-          <section className="card lift">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-semibold">Alışkanlıklar</h2>
-              <Link href="/aliskanliklar" className="text-sm text-brand-600 hover:underline">
-                Yönet
-              </Link>
-            </div>
-            {todaysHabits.length === 0 && <p className="muted py-2 text-sm">Bugün için alışkanlık yok.</p>}
-            <div className="space-y-2">
-              {todaysHabits.map((h) => {
-                const c = h.logs[today] ?? 0;
-                const ok = c >= h.target;
-                return (
-                  <button
-                    key={h.id}
-                    onClick={() => logHabit(h)}
-                    className="flex w-full items-center gap-3 rounded-xl border border-theme p-2 text-left transition hover:bg-black/[0.03] dark:hover:bg-white/[0.04]"
-                  >
-                    <span className="text-xl">{h.icon}</span>
-                    <span className="flex-1 text-sm font-medium">{h.name}</span>
-                    {h.target > 1 && (
-                      <span className="muted text-xs">
-                        {c}/{h.target}
-                      </span>
-                    )}
-                    {h.streak > 0 && (
-                      <span className="flex items-center gap-0.5 text-xs font-semibold text-streak-600 dark:text-streak-500" aria-label={`${h.streak} günlük seri`}>
-                        <Flame size={13} fill="currentColor" />
-                        {h.streak}
-                      </span>
-                    )}
-                    <span
-                      className="grid h-7 w-7 place-items-center rounded-full border-2"
-                      style={{ borderColor: h.color, background: ok ? h.color : undefined }}
-                    >
-                      {ok && <Check size={14} className="text-white" strokeWidth={3} />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-          </Rise>
-
-          <Upcoming projects={projects.data ?? []} tasks={tasks.data ?? []} today={today} />
+    <div className="mx-auto max-w-2xl space-y-4">
+      <header className="flex items-end justify-between gap-3">
+        <div>
+          <p className="muted text-sm">{new Date(now).toLocaleDateString("tr-TR", { weekday: "long", day: "numeric", month: "long" })}</p>
+          <h1 className="text-2xl font-extrabold tracking-tight">{selam}</h1>
         </div>
+        <button className="btn-ghost min-h-11" onClick={newEvent}>
+          Etkinlik
+        </button>
+      </header>
+
+      {(inbox.data?.length ?? 0) > 0 && (
+        <Link href="/gelen-kutusu" className="card flex min-h-11 items-center justify-between py-2 text-sm font-medium">
+          <span>Gelen: {inbox.data!.length}</span>
+          <span aria-hidden>→</span>
+        </Link>
+      )}
+
+      <div className="aurora seffaf space-y-3">
+        <RiskRozeti seviye={level} metin={riskText} />
+        <GunHalkasi
+          bloklar={blocks}
+          simdi={new Date(now)}
+          aktif={current ? { baslik: current.baslik, bitis: current.bitis } : undefined}
+          onSec={open}
+        />
+        <Bento
+          ogeler={[
+            { id: "odak", etiket: "Odak", deger: `${progress.data?.today.focusMinutes ?? 0} / ${progress.data?.today.focusGoal ?? 0} dk` },
+            { id: "seri", etiket: "Seri", deger: `🔥 ${streak} gün` },
+            { id: "siradaki", etiket: next ? `Sıradaki · ${fmtTime(next.baslangic)}` : "Sıradaki", deger: next?.baslik ?? "Başka iş yok", genis: true },
+          ]}
+        />
       </div>
 
-      <EventModal
-        open={!!modal}
-        onClose={() => setModal(null)}
-        event={modal?.event}
-        draft={modal?.draft}
-        onSaved={reloadAll}
-      />
+      {currentEvent?.task_id ? (
+        <Link href={`/odak?task=${currentEvent.task_id}`} className="btn-primary min-h-12 w-full justify-center text-base">
+          Odaklanmaya başla
+        </Link>
+      ) : (
+        !status.data?.plannedAt &&
+        hour < 20 && (
+          <Link href="/planla" className="btn-primary min-h-12 w-full justify-center text-base">
+            Günü planla
+          </Link>
+        )
+      )}
+
+      <GuneBasla />
+      <UndoCard />
+      <KaydirCard />
+      <ReplanCard missed={status.data?.missed ?? 0} />
+      <PlanKuyrugu kuyruk={kuyruk.data} bosluk={gap} onDone={reloadAll} />
+
+      {unanswered.length > 0 && (
+        <section className="card space-y-2" aria-label="Biten bloklar">
+          <h2 className="font-semibold">Bitti mi?</h2>
+          {unanswered.slice(-3).map((e) => (
+            <div key={e.id}>
+              <p className="text-sm">{e.title}</p>
+              <BlockOutcome eventId={e.id} blockMin={Math.round((e.end_ms - e.start_ms) / 60_000)} outcome={outcomeOf.get(e.id)} />
+            </div>
+          ))}
+        </section>
+      )}
+
+      {allDay.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {allDay.map((e) => (
+            <button key={e.id} onClick={() => setModal({ event: e })} className="chip min-h-11 px-3 text-white" style={{ background: eventColor(e) }}>
+              {e.title}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="aurora seffaf">
+        <ZamanNehri ogeler={nehir} simdi={new Date(now)} enerji={sabit.data?.enerji} onSec={open} />
+      </div>
+
+      <TopThree tasks={tasks.data ?? []} today={today} onToggle={toggleTask} />
+      <GunSonu />
+
+      <details className="space-y-4">
+        <summary className="card flex min-h-11 cursor-pointer items-center font-semibold">Görevler, alışkanlıklar ve ayrıntılar</summary>
+        <BriefCard />
+        <CapacityCard offset={0} />
+        <CoachCard max={2} compact />
+        <PostponedCard />
+
+        <section className="card">
+          <h2 className="mb-3 font-semibold">Bugünkü görevler</h2>
+          <QuickAdd projects={projects.data ?? []} defaults={{ due: today }} onAdded={tasks.reload} placeholder="Bugün için görev ekle…" />
+          <div className="mt-3 space-y-0.5">
+            {todayTasks.length === 0 && <p className="muted py-4 text-center text-sm">Bugün için görev yok.</p>}
+            <AnimatePresence initial={false}>
+              {todayTasks.map((t) => (
+                <ListItem key={t.id}>
+                  <TaskItem task={t} project={projects.data?.find((p) => p.id === t.project_id)} onToggle={() => toggleTask(t)} />
+                </ListItem>
+              ))}
+            </AnimatePresence>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-semibold">Alışkanlıklar</h2>
+            <Link href="/aliskanliklar" className="text-sm text-brand-600 hover:underline">
+              Yönet
+            </Link>
+          </div>
+          {todaysHabits.length === 0 && <p className="muted py-2 text-sm">Bugün için alışkanlık yok.</p>}
+          <div className="space-y-2">
+            {todaysHabits.map((h) => {
+              const c = h.logs[today] ?? 0;
+              const ok = c >= h.target;
+              return (
+                <button key={h.id} onClick={() => logHabit(h)} className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-theme p-2 text-left">
+                  <span className="text-xl">{h.icon}</span>
+                  <span className="flex-1 text-sm font-medium">{h.name}</span>
+                  {h.target > 1 && (
+                    <span className="muted text-xs">
+                      {c}/{h.target}
+                    </span>
+                  )}
+                  {h.streak > 0 && (
+                    <span className="flex items-center gap-0.5 text-xs font-semibold text-streak-600 dark:text-streak-500" aria-label={`${h.streak} günlük seri`}>
+                      <Flame size={13} fill="currentColor" />
+                      {h.streak}
+                    </span>
+                  )}
+                  <span className="grid h-7 w-7 place-items-center rounded-full border-2" style={{ borderColor: h.color, background: ok ? h.color : undefined }}>
+                    {ok && <Check size={14} className="text-white" strokeWidth={3} />}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        <Upcoming projects={projects.data ?? []} tasks={tasks.data ?? []} today={today} />
+      </details>
+
+      <EventModal open={!!modal} onClose={() => setModal(null)} event={modal?.event} draft={modal?.draft} onSaved={reloadAll} />
     </div>
   );
 }
+
+const addYmd = (d: string, n: number) => ymd(addDays(new Date(`${d}T00:00:00`), n));
 
 /** Günün en önemli 3 işi: günün başarısı bunlarla ölçülür */
 function TopThree({ tasks, today, onToggle }: { tasks: Task[]; today: string; onToggle: (t: Task) => void }) {
   const top = tasks.filter((t) => t.top_date === today && !t.parent_id);
   const done = top.filter((t) => t.status === "done").length;
   return (
-    <section className="card lift gradient-border">
+    <section className="card">
       <div className="mb-2 flex items-center justify-between">
         <h2 className="flex items-center gap-2 font-semibold">
-          <Star size={18} className="text-streak-600" fill="currentColor" /> <span className="text-gradient">Günün en önemli 3 işi</span>
+          <Star size={18} className="text-streak-600" fill="currentColor" /> <span>Günün en önemli 3 işi</span>
         </h2>
         {top.length > 0 && (
           <span className="chip bg-orange-100 text-streak-600 dark:bg-orange-500/15 dark:text-streak-500">
