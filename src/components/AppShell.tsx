@@ -2,27 +2,15 @@
 
 import {
   AlertCircle,
-  BarChart3,
   CalendarCheck2,
   CalendarDays,
-  CalendarRange,
   CheckSquare,
-  Clock,
-  Flame,
-  FolderKanban,
-  GraduationCap,
-  Inbox,
-  LayoutDashboard,
-  Plug,
   LogOut,
   Moon,
-  MoreHorizontal,
   Plus,
   RefreshCw,
-  Settings,
   Sun,
-  Sunrise,
-  Timer,
+  UserRound,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -30,8 +18,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { api, useApi } from "@/lib/client";
 import type { EventRow, ProjectStats } from "@/lib/types";
 import type { User } from "@/lib/users";
-import Modal from "./Modal";
-import CaptureForm from "./CaptureForm";
+import HizliEkle from "./HizliEkle";
+import AltSekmeler from "./yeni/AltSekmeler";
+import { bolumu } from "@/lib/bolumler";
 import { clearQueue, flushQueue, onPending, pendingCount } from "@/lib/capture";
 import { emitChanged, onChanged, toast } from "./toast";
 import ToasterHost from "./ToasterHost";
@@ -40,36 +29,13 @@ import BounceSidebar from "./rare/bounce-sidebar";
 import { MotionProvider, PageTransition } from "./motion";
 import { applyTheme, isThemeId, restoreTheme, syncThemeColor } from "@/lib/tema";
 
-type NavItem = { href: string; label: string; icon: typeof LayoutDashboard };
-const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
-  {
-    title: "Plan",
-    items: [
-      { href: "/", label: "Bugün", icon: LayoutDashboard },
-      { href: "/gelen-kutusu", label: "Gelen kutusu", icon: Inbox },
-      { href: "/planla", label: "Planla", icon: Sunrise },
-      { href: "/takvim", label: "Takvim", icon: CalendarDays },
-      { href: "/gorevler", label: "Görevler", icon: CheckSquare },
-      { href: "/projeler", label: "Projeler", icon: FolderKanban },
-      { href: "/programim", label: "Programım", icon: Clock },
-      { href: "/ders-programi", label: "Ders programı", icon: GraduationCap },
-    ],
-  },
-  {
-    title: "Gelişim",
-    items: [
-      { href: "/odak", label: "Odak", icon: Timer },
-      { href: "/aliskanliklar", label: "Alışkanlıklar", icon: Flame },
-      { href: "/haftalik", label: "Haftalık", icon: CalendarRange },
-      { href: "/istatistik", label: "İstatistik", icon: BarChart3 },
-    ],
-  },
+type NavItem = { href: string; label: string; icon: typeof Sun };
+const NAV: NavItem[] = [
+  { href: "/", label: "Bugün", icon: Sun },
+  { href: "/takvim", label: "Takvim", icon: CalendarDays },
+  { href: "/gorevler", label: "Görevler", icon: CheckSquare },
+  { href: "/ben", label: "Ben", icon: UserRound },
 ];
-const CONNECTIONS_NAV: NavItem = { href: "/baglantilar", label: "Bağlantılar", icon: Plug };
-const SETTINGS_NAV: NavItem = { href: "/ayarlar", label: "Ayarlar", icon: Settings };
-const NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), CONNECTIONS_NAV, SETTINGS_NAV];
-/** Mobil alt menü: en sık kullanılanlar (≤ 5 öğe kuralı: 4 + Daha) */
-const MOBILE_MAIN = ["/", "/planla", "/gorevler", "/projeler"];
 
 type GoogleStatus = {
   connected: boolean;
@@ -105,7 +71,6 @@ function Shell({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<GoogleStatus | null>(null);
   const [syncing, setSyncing] = useState(false);
   const notified = useRef(new Set<string>());
-  const [moreOpen, setMoreOpen] = useState(false);
   const [inboxN, setInboxN] = useState(0);
   const [pending, setPending] = useState(0);
   const who = useApi<{ me: string; users: User[] }>("/api/kullanicilar");
@@ -117,8 +82,6 @@ function Shell({ children }: { children: React.ReactNode }) {
     await fetch("/api/giris", { method: "DELETE" }).catch(() => {});
     window.location.href = "/giris";
   };
-
-  useEffect(() => setMoreOpen(false), [path]);
 
   useEffect(() => {
     const el = document.documentElement;
@@ -279,11 +242,12 @@ function Shell({ children }: { children: React.ReactNode }) {
     };
   }, [refreshInbox]);
 
-  // Hızlı yakalama: her sayfada "+" düğmesi, N / Ctrl+K kısayolu, PWA "Not ekle" kısayolu (?yakala=1)
-  const [captureOpen, setCaptureOpen] = useState(false);
+  // Ekle sayfası: her sayfada + düğmesi, N / Ctrl+K kısayolu, PWA kısayolları (?ekle=1, ?ekle=etkinlik)
+  const [ekle, setEkle] = useState<"" | "genel" | "etkinlik">("");
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("yakala")) {
-      setCaptureOpen(true);
+    const q = new URLSearchParams(window.location.search);
+    if (q.has("ekle") || q.has("yakala")) {
+      setEkle(q.get("ekle") === "etkinlik" ? "etkinlik" : "genel");
       window.history.replaceState(null, "", window.location.pathname);
     }
   }, []);
@@ -291,32 +255,24 @@ function Shell({ children }: { children: React.ReactNode }) {
     const h = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setCaptureOpen(true);
+        setEkle("genel");
         return;
       }
       const el = e.target as HTMLElement;
       if (el.closest("input, textarea, select, [contenteditable=true]") || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "n" || e.key === "N") {
         e.preventDefault();
-        setCaptureOpen(true);
+        setEkle("genel");
       }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, []);
 
-  const isActive = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
-  const mobileMain = MOBILE_MAIN.map((h) => NAV.find((n) => n.href === h)!);
-  const mobileMore = NAV.filter((n) => !MOBILE_MAIN.includes(n.href));
+  const bolum = bolumu(path);
 
   return (
-    <div className="vivid flex min-h-dvh">
-      {/* Arka planda yavaşça süzülen renk ışıkları (tüm sayfalar) */}
-      <div className="vivid-bg" aria-hidden>
-        <span />
-        <span />
-        <span />
-      </div>
+    <div className="vivid zemin flex min-h-dvh">
       <a href="#icerik" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-xl focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white">
         İçeriğe geç
       </a>
@@ -329,21 +285,15 @@ function Shell({ children }: { children: React.ReactNode }) {
           </span>
           <span className="text-lg font-extrabold tracking-tight">Planlayıcı</span>
         </Link>
-        <BounceSidebar active={NAV.find((n) => isActive(n.href))?.href ?? ""}>
+        <BounceSidebar active={bolum.yol}>
           {(link) => (
             <>
-              <nav className="mt-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto" aria-label="Ana menü">
-                {NAV_GROUPS.map((g) => (
-                  <div key={g.title}>
-                    <p className="eyebrow muted mb-1 px-3">{g.title}</p>
-                    <div className="flex flex-col gap-0.5">{g.items.map((n) => link(n.href === "/gelen-kutusu" ? { ...n, badge: inboxN } : n))}</div>
-                  </div>
-                ))}
+              <nav className="mt-2 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" aria-label="Ana menü">
+                {NAV.map((n) => link(n.href === "/gorevler" ? { ...n, badge: inboxN } : n))}
+                <button onClick={() => setEkle("genel")} className="btn-primary mt-3 min-h-11 justify-center">
+                  <Plus size={18} aria-hidden /> Ekle
+                </button>
               </nav>
-              <div className="flex flex-col gap-0.5 border-t border-theme pt-2">
-                {link(CONNECTIONS_NAV)}
-                {link(SETTINGS_NAV)}
-              </div>
             </>
           )}
         </BounceSidebar>
@@ -389,89 +339,43 @@ function Shell({ children }: { children: React.ReactNode }) {
             </a>
           </div>
         )}
+        {bolum.sekmeler.length > 0 && (
+          <nav className="mx-auto mb-4 flex max-w-2xl gap-1 overflow-x-auto" aria-label={`${bolum.ad} sekmeleri`}>
+            {bolum.sekmeler.map((s) => (
+              <Link
+                key={s.yol}
+                href={s.yol}
+                aria-current={path === s.yol ? "page" : undefined}
+                className={`flex min-h-11 shrink-0 items-center rounded-full px-4 text-sm font-medium ${path === s.yol ? "bg-[var(--primary-soft)] text-brand-700 dark:text-brand-100" : "muted"}`}
+              >
+                {s.ad}
+                {s.yol === "/gelen-kutusu" && inboxN > 0 ? ` (${inboxN})` : ""}
+              </Link>
+            ))}
+            {bolum.id === "ben" && (
+              <button onClick={logout} className="muted flex min-h-11 shrink-0 items-center rounded-full px-4 text-sm font-medium">
+                Çıkış
+              </button>
+            )}
+          </nav>
+        )}
         <PageTransition id={path}>{children}</PageTransition>
       </main>
 
-      {/* Mobil alt menü: 4 ana sayfa + "Daha" */}
-      {moreOpen && (
-        <div className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={() => setMoreOpen(false)}>
-          <div className="glass animate-rise absolute inset-x-3 bottom-[calc(5rem+env(safe-area-inset-bottom))] grid grid-cols-3 gap-1 rounded-2xl border p-2 shadow-xl">
-            {mobileMore.map(({ href, label, icon: Icon }) => (
-              <Link
-                key={href}
-                href={href}
-                className={`flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl py-3 text-xs font-medium ${isActive(href) ? "bg-[var(--primary-soft)] text-brand-700 dark:text-brand-200" : "muted"}`}
-              >
-                <Icon size={20} />
-                {label}
-              </Link>
-            ))}
-            <button onClick={logout} className="muted flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl py-3 text-xs font-medium">
-              <LogOut size={20} />
-              Çıkış
-            </button>
-          </div>
-        </div>
-      )}
-      <nav className="glass glass-solid fixed inset-x-0 bottom-0 z-40 flex border-t pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Alt menü">
-        {mobileMain.map(({ href, label, icon: Icon }) => (
-          <Link
-            key={href}
-            href={href}
-            aria-current={isActive(href) ? "page" : undefined}
-            className={`flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
-              isActive(href) ? "text-brand-600 dark:text-brand-500" : "muted"
-            }`}
-          >
-            <Icon size={21} strokeWidth={isActive(href) ? 2.4 : 2} />
-            <span className="max-w-full truncate">{label}</span>
-          </Link>
-        ))}
-        <button
-          onClick={() => setMoreOpen((o) => !o)}
-          aria-expanded={moreOpen}
-          className={`flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${
-            moreOpen || mobileMore.some((n) => isActive(n.href)) ? "text-brand-600 dark:text-brand-500" : "muted"
-          }`}
-        >
-          <MoreHorizontal size={21} />
-          Daha
-        </button>
-      </nav>
+      <div className="md:hidden">
+        <AltSekmeler aktif={bolum.id} onEkle={() => setEkle("genel")} sabit />
+      </div>
 
-      {/* Hızlı yakalama */}
-      {path !== "/planla" && path !== "/odak" && (
-        <button
-          onClick={() => setCaptureOpen(true)}
-          className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-30 grid h-14 w-14 place-items-center rounded-2xl hero-gradient glow text-white transition duration-150 hover:scale-105 active:scale-95 md:bottom-6 md:right-6"
-          aria-label="Hızlı yakala (kısayol: N ya da Ctrl+K)"
-          title="Hızlı yakala (N ya da Ctrl+K)"
-        >
-          <Plus size={26} />
-        </button>
-      )}
       {pending > 0 && (
         <span className="fixed bottom-[calc(8.5rem+env(safe-area-inset-bottom))] right-4 z-30 rounded-full bg-amber-500 px-2.5 py-1 text-xs font-semibold text-white shadow md:bottom-24 md:right-6" role="status">
           {pending} bekliyor
         </span>
       )}
-      <CaptureModal open={captureOpen} onClose={() => setCaptureOpen(false)} />
+      <HizliEkle acik={ekle !== ""} etkinlik={ekle === "etkinlik"} onKapat={() => setEkle("")} />
 
       <ToasterHost raised={pending > 0} />
       <UndoToasts />
     </div>
-  );
-}
-
-/** Aklına geleni hemen yaz: gelen kutusuna düşer, sonra göreve çevrilir. */
-function CaptureModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return (
-    <Modal open={open} onClose={onClose} title="Hızlı yakala">
-      <CaptureForm onDone={onClose} />
-      <p className="muted mt-3 text-xs">
-        Yazdığın her şey önce Gelen kutusuna düşer. <b>yarın akşam</b>, <b>cuma</b>, <b>15.10</b> · <b>45dk</b>, <b>2 saat</b> · <b>!1</b>–<b>!4</b> · <b>#proje</b> · <b>esma ile</b>.
-      </p>
-    </Modal>
   );
 }
 

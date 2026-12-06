@@ -17,7 +17,7 @@ const SEKMELER: { id: Sekme; ad: string; yol: string; Ikon: typeof Sun }[] = [
   { id: "bugun", ad: "Bugün", yol: "/", Ikon: Sun },
   { id: "takvim", ad: "Takvim", yol: "/takvim", Ikon: CalendarDays },
   { id: "gorevler", ad: "Görevler", yol: "/gorevler", Ikon: CheckSquare },
-  { id: "ben", ad: "Ben", yol: "/ayarlar", Ikon: User },
+  { id: "ben", ad: "Ben", yol: "/ben", Ikon: User },
 ];
 
 export default function AltSekmeler({ aktif, onEkle, onSec, sabit }: AltSekmelerProps) {

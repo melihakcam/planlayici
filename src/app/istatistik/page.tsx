@@ -4,7 +4,6 @@ import { Flame } from "lucide-react";
 import { useState } from "react";
 import AnalizPanel from "@/components/AnalizPanel";
 import CoachCard from "@/components/CoachCard";
-import TwinCard from "@/components/TwinCard";
 import { fmtDate, fmtMinutes, useApi } from "@/lib/client";
 import { BRAND_BG, ColumnChart, GrowBar, type Col } from "@/components/charts";
 import { CountUp } from "@/components/motion";
@@ -55,7 +54,6 @@ export default function StatsPage() {
             />
           </section>
 
-          <TwinCard />
           <CoachCard />
           <AnalizPanel days={days} />
 

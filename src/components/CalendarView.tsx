@@ -138,9 +138,10 @@ export default function CalendarView() {
           headerToolbar={{
             left: "prev,next today",
             center: "title",
-            right: mobile ? "timeGridDay,listWeek,dayGridMonth" : "dayGridMonth,timeGridWeek,timeGridDay,listWeek",
+            right: mobile ? "timeGridDay,timeGridThreeDay,timeGridWeek,dayGridMonth" : "dayGridMonth,timeGridWeek,timeGridThreeDay,timeGridDay,listWeek",
           }}
           height={mobile ? "calc(100dvh - 12rem)" : "calc(100vh - 7rem)"}
+          views={{ timeGridThreeDay: { type: "timeGrid", duration: { days: 3 }, buttonText: "3 gün" } }}
           nowIndicator
           editable
           droppable
